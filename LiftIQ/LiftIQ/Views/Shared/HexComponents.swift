@@ -141,7 +141,7 @@ struct CoachToast: View {
             Text(CoachText.attributed(message))
                 .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(Color.liftText)
-                .lineLimit(2)
+                .lineLimit(3)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, LiftLayout.space16)
