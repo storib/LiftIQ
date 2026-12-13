@@ -69,6 +69,7 @@ struct ExerciseSearchView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .hexListBackground()
         }
         .searchable(text: $searchText, prompt: "Search exercises")
         .navigationTitle("Exercises")

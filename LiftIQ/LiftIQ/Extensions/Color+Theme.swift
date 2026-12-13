@@ -146,6 +146,16 @@ extension View {
     }
 }
 
+extension View {
+    /// Puts a List or Form on `liftBackground` instead of the system's
+    /// grouped near-black, so it doesn't sit next to the Hexbar surfaces as
+    /// a slightly different black.
+    func hexListBackground() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Color.liftBackground)
+    }
+}
+
 /// Full-width filled button with white text on `liftButtonFill` (or another
 /// fill that clears 4.5:1 with white, e.g. `liftWarningFill`).
 struct LiftFilledButtonStyle: ButtonStyle {
