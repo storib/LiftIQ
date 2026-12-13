@@ -65,7 +65,7 @@ struct RestTimerView: View {
 
                 // Timer text
                 Text(Formatters.timerString(from: secondsRemaining))
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
+                    .font(.hexDisplay(40, relativeTo: .largeTitle))
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }

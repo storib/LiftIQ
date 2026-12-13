@@ -70,7 +70,8 @@ struct WorkoutSummaryView: View {
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Color.liftPR)
                 Text("Milestone")
-                    .font(.system(.headline, design: .rounded))
+                    .font(.hexDisplay(22, relativeTo: .headline))
+                    .textCase(.uppercase)
                     .foregroundStyle(Color.liftPR)
                 Spacer()
             }
@@ -87,7 +88,7 @@ struct WorkoutSummaryView: View {
                         Text(milestone.title)
                             .font(.subheadline.weight(.semibold))
                         Text(milestone.subtitle)
-                            .font(.system(.caption, design: .rounded).weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -145,7 +146,7 @@ struct WorkoutSummaryView: View {
 
             VStack(spacing: 4) {
                 Text("Workout Complete")
-                    .font(.system(.title, design: .rounded).bold())
+                    .hexStyle(.displayM)
 
                 Text(session.workoutName)
                     .font(.subheadline.weight(.medium))
@@ -199,7 +200,8 @@ struct WorkoutSummaryView: View {
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Color.liftPR)
                 Text(sessionPRs.count == 1 ? "New Record" : "New Records")
-                    .font(.system(.headline, design: .rounded))
+                    .font(.hexDisplay(22, relativeTo: .headline))
+                    .textCase(.uppercase)
                     .foregroundStyle(Color.liftPR)
                 Spacer()
             }
@@ -218,7 +220,7 @@ struct WorkoutSummaryView: View {
                         Text(pr.exerciseName)
                             .font(.subheadline.weight(.semibold))
                         Text(prDescription(pr))
-                            .font(.system(.caption, design: .rounded).weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -269,7 +271,7 @@ struct WorkoutSummaryView: View {
                         }
                         Spacer()
                         Text(workingSets.count == 1 ? "1 set" : "\(workingSets.count) sets")
-                            .font(.system(.caption, design: .rounded).weight(.medium))
+                            .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 9)
                             .padding(.vertical, 4)
@@ -307,7 +309,7 @@ struct WorkoutSummaryView: View {
                     .animation(.spring(response: 0.3, dampingFraction: 0.7), value: displayedMood)
 
                 Text(hasRatedMood ? moodLabel(displayedMood) : "Slide to rate")
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(hasRatedMood ? moodTint : Color.secondary)
             }
             .accessibilityHidden(true)
@@ -495,7 +497,7 @@ private struct SummaryStatCard: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(value)
-                    .font(.system(.title2, design: .rounded).bold())
+                    .font(.hexDisplay(34, relativeTo: .title2))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

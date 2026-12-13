@@ -120,7 +120,8 @@ struct GettingStartedView: View {
             }
 
             Text(slide.title)
-                .font(.system(.title2, design: .rounded).weight(.bold))
+                .font(.hexDisplay(34, relativeTo: .title2))
+                .textCase(.uppercase)
                 .multilineTextAlignment(.center)
 
             Text(slide.body)
