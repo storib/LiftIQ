@@ -244,6 +244,29 @@ final class WorkoutExecutionViewModel: Identifiable {
         return workoutService.plans.first { $0.id == planId }
     }
 
+    // MARK: - Progression history
+
+    /// Recent history for `logs`, keyed by exerciseId, each exercise read
+    /// only from the plan slot it fills (`SlotHistory`). The plan comes
+    /// from the in-session copy when there is one; a plan that isn't loaded
+    /// yet is fetched once. Without a plan every log is slot-free and this
+    /// is the plain per-exercise history.
+    func slotHistory(for logs: [ExerciseLog]) async throws -> [String: [ExerciseLog]] {
+        if planForAIModification == nil, session.planId != nil {
+            try? await workoutService.loadPlans(userId: userId)
+        }
+        let slots = logs.map {
+            SlotHistory.Slot(exerciseId: $0.exerciseId, slotId: $0.plannedExerciseId, dayId: session.workoutTemplateId)
+        }
+        return try await workoutService.getRecentSlotLogs(
+            userId: userId,
+            slots: slots,
+            plan: SlotHistory.PlanShape(plan: planForAIModification),
+            excludingSessionId: session.id,
+            limit: 5
+        )
+    }
+
     // MARK: - Group Mapping (for superset rest logic)
 
     var exerciseGroupMap: [Int: Int] = [:]   // exerciseLogIndex -> group index
@@ -405,12 +428,9 @@ final class WorkoutExecutionViewModel: Identifiable {
             // One bounded history fetch serves previous logs and progression
             // input for every exercise (sessions embed their logs, so a
             // per-exercise query would re-download the same documents).
-            let recentLogsByExerciseId = (try? await workoutService.getRecentExerciseLogs(
-                userId: userId,
-                exerciseIds: exerciseIds,
-                excludingSessionId: session.id,
-                limit: 5
-            )) ?? [:]
+            // History is per plan slot, the same matching Today uses, so a
+            // volume day is never graded on the heavy day's sets.
+            let recentLogsByExerciseId = (try? await slotHistory(for: session.exerciseLogs)) ?? [:]
             for (exerciseId, recent) in recentLogsByExerciseId {
                 if let mostRecent = recent.first {
                     previousLogs[exerciseId] = mostRecent
@@ -1043,12 +1063,9 @@ final class WorkoutExecutionViewModel: Identifiable {
         previousLogs.removeValue(forKey: oldExerciseId)
         progressionSuggestions.removeValue(forKey: oldExerciseId)
         do {
-            let recentByExercise = try await workoutService.getRecentExerciseLogs(
-                userId: userId,
-                exerciseIds: [newExercise.id],
-                excludingSessionId: session.id,
-                limit: 5
-            )
+            // The swapped-in exercise keeps the slot, so its history is
+            // what it did in this slot before, else outside the plan.
+            let recentByExercise = try await slotHistory(for: [session.exerciseLogs[index]])
             let recent = recentByExercise[newExercise.id] ?? []
             if let mostRecent = recent.first {
                 previousLogs[newExercise.id] = mostRecent
@@ -1348,12 +1365,7 @@ final class WorkoutExecutionViewModel: Identifiable {
         progressionSuggestions.removeAll()
         if !activeExerciseIds.isEmpty {
             do {
-                let recentByExercise = try await workoutService.getRecentExerciseLogs(
-                    userId: userId,
-                    exerciseIds: activeExerciseIds,
-                    excludingSessionId: session.id,
-                    limit: 5
-                )
+                let recentByExercise = try await slotHistory(for: session.exerciseLogs)
                 for exerciseId in activeExerciseIds {
                     if let mostRecent = recentByExercise[exerciseId]?.first {
                         previousLogs[exerciseId] = mostRecent

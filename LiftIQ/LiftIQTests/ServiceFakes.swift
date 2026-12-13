@@ -181,6 +181,36 @@ final class FakeWorkoutService: WorkoutServicing {
         return recentLogsByExerciseId.filter { exerciseIds.contains($0.key) }
             .mapValues { Array($0.prefix(limit)) }
     }
+
+    /// When true, `getRecentSlotLogs` derives history from `recentSessions`
+    /// through the real `SlotHistory` matching, the way `WorkoutService`
+    /// does. Off by default so tests seeding `recentLogsByExerciseId` keep
+    /// their exact, slot-free behavior.
+    var slotHistoryFromSessions = false
+    private(set) var slotLogsRequests: [(slots: [SlotHistory.Slot], plan: SlotHistory.PlanShape)] = []
+
+    func getRecentSlotLogs(
+        userId: String,
+        slots: [SlotHistory.Slot],
+        plan: SlotHistory.PlanShape,
+        excludingSessionId: String?,
+        limit: Int
+    ) async throws -> [String: [ExerciseLog]] {
+        slotLogsRequests.append((slots, plan))
+        recentLogsRequests.append((userId, Set(slots.map(\.exerciseId)), excludingSessionId, limit))
+        if let recentLogsError { throw recentLogsError }
+        guard slotHistoryFromSessions else {
+            let ids = Set(slots.map(\.exerciseId))
+            return recentLogsByExerciseId.filter { ids.contains($0.key) }
+                .mapValues { Array($0.prefix(limit)) }
+        }
+        let history = recentSessions.filter { $0.id != excludingSessionId && $0.status == .completed }
+        var logs: [String: [ExerciseLog]] = [:]
+        for slot in slots where logs[slot.exerciseId] == nil {
+            logs[slot.exerciseId] = SlotHistory.recentLogs(for: slot, in: history, plan: plan, limit: limit)
+        }
+        return logs
+    }
 }
 
 // MARK: - FakeProgressService

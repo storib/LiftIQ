@@ -246,36 +246,30 @@ final class DashboardViewModel {
     /// order, judged only on the last five sessions that logged *that slot*.
     /// A lift on two days (heavy 3-5, volume 10-12) has two prescriptions;
     /// mixing its history would grade heavy-day sets against the volume
-    /// floor and report misses that never happened. A log belongs to a slot
-    /// by `plannedExerciseId` when it names one of this plan's slots, else
-    /// (older sessions, or a one-session AI edit that re-pointed the logs) by
-    /// the session's day plus the exercise. A mid-workout swap is a different
-    /// exercise in the slot, so it is not that slot's history.
+    /// floor and report misses that never happened. Slot matching lives in
+    /// `SlotHistory`, shared with the workout screen so both show the same
+    /// suggestion. A mid-workout swap is a different exercise in the slot,
+    /// so it is not that slot's history. Only this plan's sessions count
+    /// here: a coach read about the plan shouldn't lean on other programs.
     static func currentSuggestions(
         plan: WorkoutPlan,
         sessions: [WorkoutSession],
         progressionService: ProgressionService,
         exercises: [String: Exercise]
     ) -> [PlanSlotSuggestion] {
-        let planSlotIds = Set(plan.workouts.flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.id) })
-        let planSessions = sessions
-            .filter { $0.planId == plan.id }
-            .sorted { $0.startedAt > $1.startedAt }
+        let shape = SlotHistory.PlanShape(plan: plan)
+        let planSessions = sessions.filter { $0.planId == plan.id }
 
         var results: [PlanSlotSuggestion] = []
         for day in plan.workouts {
             for planned in day.exerciseGroups.flatMap(\.exercises) {
-                var logs: [ExerciseLog] = []
-                for session in planSessions where logs.count < 5 {
-                    let match = session.exerciseLogs.first { log in
-                        guard log.exerciseId == planned.exerciseId else { return false }
-                        if let slot = log.plannedExerciseId, planSlotIds.contains(slot) {
-                            return slot == planned.id
-                        }
-                        return session.workoutTemplateId == day.id
-                    }
-                    if let match { logs.append(match) }
-                }
+                let logs = SlotHistory.recentLogs(
+                    for: SlotHistory.Slot(exerciseId: planned.exerciseId, slotId: planned.id, dayId: day.id),
+                    in: planSessions,
+                    plan: shape,
+                    limit: 5,
+                    allowUnrelated: false
+                )
                 guard !logs.isEmpty,
                       let suggestion = progressionService.suggest(
                           for: planned,
