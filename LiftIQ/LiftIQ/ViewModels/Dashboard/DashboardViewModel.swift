@@ -19,20 +19,30 @@ final class DashboardViewModel {
         return todayWorkout
     }
 
-    /// Lifts going up today on the recommended day, in plan order.
+    /// Lifts going up today on the recommended day, in plan order. None in
+    /// a deload week: ProgressionService doesn't know about deloads, and
+    /// Today must not celebrate an increase the plan says to skip.
     var todaysIncreases: [PlanSlotSuggestion] {
-        TodayPlan.increases(in: slotSuggestions, dayId: todayWorkout?.id)
+        if isDeloadWeek { return [] }
+        return TodayPlan.increases(in: slotSuggestions, dayId: todayWorkout?.id)
     }
 
     /// The one coach block on Today, by the spec's priority.
-    func coachSlot(weeklyCheckInVisible: Bool, deloadWeek: Int?) -> TodayPlan.CoachSlot {
+    /// The active plan's optional deload week, from the last load.
+    var deloadWeek: Int?
+
+    var isDeloadWeek: Bool {
+        blockProgress?.isDeloadWeek(deloadWeek) ?? false
+    }
+
+    func coachSlot(weeklyCheckInVisible: Bool) -> TodayPlan.CoachSlot {
         TodayPlan.coachSlot(
             hasBlockReview: blockReview != nil,
             hasProgramRefresh: programRefresh != nil,
             hasCoachSuggestion: coachSuggestion != nil,
             weeklyCheckInVisible: weeklyCheckInVisible,
             todaysChange: todaysIncreases.first,
-            isDeloadWeek: blockProgress?.isDeloadWeek(deloadWeek) ?? false
+            isDeloadWeek: isDeloadWeek
         )
     }
 
@@ -172,6 +182,9 @@ final class DashboardViewModel {
         let since = min(windowStart, plan?.effectiveBlockStart ?? windowStart)
         guard let sessions = try? await workoutService.completedSessions(userId: userId, since: since) else { return }
         completedSessions = sessions
+        // The Progress tab's trend window, so Today never claims a trend
+        // that tab would call unclear.
+        let trendStart = calendar.date(byAdding: .day, value: -ProgressOverview.windowDays, to: referenceDate) ?? windowStart
 
         let target = plan?.workoutsPerWeek ?? 2
         weekStreak = Milestones.weekStreak(
@@ -180,7 +193,11 @@ final class DashboardViewModel {
         )
 
         guard let plan else {
-            progressHighlight = ProgressHighlight.best(from: sessions, since: windowStart)
+            progressHighlight = ProgressHighlight.best(
+                from: sessions,
+                recentSince: calendar.date(byAdding: .day, value: -28, to: referenceDate) ?? windowStart,
+                trendSince: trendStart
+            )
             slotSuggestions = []
             blockProgress = nil
             blockReview = nil
@@ -190,10 +207,18 @@ final class DashboardViewModel {
         }
         let progress = BlockProgress.compute(plan: plan, sessions: sessions)
         blockProgress = progress
-        progressHighlight = ProgressHighlight.best(from: sessions, since: plan.effectiveBlockStart)
+        deloadWeek = plan.deloadWeek
+        progressHighlight = ProgressHighlight.best(
+            from: sessions, recentSince: plan.effectiveBlockStart, trendSince: trendStart
+        )
 
         let slotSuggestions = progressionService.map {
-            Self.currentSuggestions(plan: plan, sessions: sessions, progressionService: $0, exercises: exercises)
+            // The lifter's own increments, exactly as the workout screen
+            // passes them: Today prints these numbers, so they must agree.
+            Self.currentSuggestions(
+                plan: plan, sessions: sessions, progressionService: $0, exercises: exercises,
+                increments: profile?.effectiveWeightIncrements ?? .standard
+            )
         } ?? []
         // Reloads that don't pass the progression service (e.g. after a
         // session delete) can't judge stalls: leave the card and the snoozes
@@ -282,7 +307,8 @@ final class DashboardViewModel {
         plan: WorkoutPlan,
         sessions: [WorkoutSession],
         progressionService: ProgressionService,
-        exercises: [String: Exercise]
+        exercises: [String: Exercise],
+        increments: WeightIncrements = .standard
     ) -> [PlanSlotSuggestion] {
         let planSlotIds = Set(plan.workouts.flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.id) })
         let planSessions = sessions
@@ -307,7 +333,8 @@ final class DashboardViewModel {
                       let suggestion = progressionService.suggest(
                           for: planned,
                           previousLogs: logs,
-                          exerciseInfo: exercises[planned.exerciseId]
+                          exerciseInfo: exercises[planned.exerciseId],
+                          increments: increments
                       ) else { continue }
                 results.append(PlanSlotSuggestion(dayId: day.id, dayName: day.name, planned: planned, suggestion: suggestion))
             }
