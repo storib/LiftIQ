@@ -17,6 +17,11 @@ import {
   serializeExercisesForPrompt,
   filterExercisesByEquipment,
 } from "./generateWorkoutPlan";
+import {
+  buildChangeReport,
+  collectAvoidedExerciseIds,
+  renderTrainingContext,
+} from "./trainingContext";
 import { CLAUDE_MODEL, THINKING_DISABLED } from "./models";
 import { assertWithinDailyQuota } from "./rateLimit";
 import { getApps, initializeApp } from "firebase-admin/app";
@@ -39,6 +44,14 @@ const CHANGE_SUMMARY_SCHEMA = {
     "1-3 plain sentences, addressed to the user, describing what changed and why.",
 };
 
+const HIGHLIGHTS_SCHEMA = {
+  type: "array",
+  maxItems: 5,
+  items: { type: "string", maxLength: 240 },
+  description:
+    "Up to 5 short sentences to the lifter, one per meaningful change or deliberate keep, each with its concrete reason from their training history. Empty for a simple explicit edit.",
+};
+
 const SAVE_MODIFIED_PLAN_TOOL = {
   name: "save_modified_plan",
   description:
@@ -47,6 +60,7 @@ const SAVE_MODIFIED_PLAN_TOOL = {
     type: "object" as const,
     properties: {
       changeSummary: CHANGE_SUMMARY_SCHEMA,
+      highlights: HIGHLIGHTS_SCHEMA,
       plan: PLAN_INPUT_SCHEMA,
     },
     required: ["changeSummary", "plan"],
@@ -61,6 +75,7 @@ const SAVE_MODIFIED_WORKOUT_TOOL = {
     type: "object" as const,
     properties: {
       changeSummary: CHANGE_SUMMARY_SCHEMA,
+      highlights: HIGHLIGHTS_SCHEMA,
       workout: WORKOUT_INPUT_SCHEMA,
     },
     required: ["changeSummary", "workout"],
@@ -166,6 +181,9 @@ export const modifyWorkout = onCall(
       availableEquipment,
       injuries,
       experienceLevel,
+      performanceSummary,
+      trainingVariety,
+      avoidedExerciseIds,
     } = parsedRequest.data;
 
     const db = getFirestore();
@@ -226,6 +244,12 @@ ${JSON.stringify(plan)}` : ""}`;
 
     const tool = scope === "plan" ? SAVE_MODIFIED_PLAN_TOOL : SAVE_MODIFIED_WORKOUT_TOOL;
 
+    // Per-user history and preferences: user message only (after the cache).
+    const trainingContextBlock = renderTrainingContext(
+      { performanceSummary, trainingVariety, avoidedExerciseIds },
+      new Map(exercises.map((ex) => [ex.id, typeof ex.name === "string" ? ex.name : ""])),
+    );
+
     const userPrompt = `${subject}
 
 ## User Profile
@@ -233,7 +257,9 @@ ${JSON.stringify(plan)}` : ""}`;
 - Available Equipment: ${JSON.stringify(availableEquipment)}
 - Listed Injuries / Limitations:
 ${injuryLines}
-
+${trainingContextBlock ? `
+${trainingContextBlock}
+` : ""}
 ## Modification Request
 ${instruction}
 
@@ -309,9 +335,23 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             });
             continue;
           }
+          const avoidedUsed = collectAvoidedExerciseIds(
+            parsed.data.plan.workouts, avoidedExerciseIds, plan!.workouts,
+          );
+          if (avoidedUsed.length > 0) {
+            console.error(`modifyWorkout attempt ${i + 1}/${maxAttempts} added avoided exercises`, {
+              avoidedUsed,
+            });
+            continue;
+          }
           const normalized = normalizeModifiedPlan(plan!, parsed.data.plan, request.auth.uid);
           await writeUsageLog(true);
-          return { scope, changeSummary: parsed.data.changeSummary, plan: normalized };
+          return {
+            scope,
+            changeSummary: parsed.data.changeSummary,
+            changeReport: buildChangeReport(plan!.workouts, normalized.workouts, parsed.data.highlights ?? []),
+            plan: normalized,
+          };
         } else {
           const parsed = ModifiedWorkoutResponseSchema.safeParse(toolBlocks[0].input);
           if (!parsed.success) {
@@ -327,9 +367,23 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             });
             continue;
           }
+          const avoidedUsed = collectAvoidedExerciseIds(
+            [parsed.data.workout], avoidedExerciseIds, [workout!],
+          );
+          if (avoidedUsed.length > 0) {
+            console.error(`modifyWorkout attempt ${i + 1}/${maxAttempts} added avoided exercises`, {
+              avoidedUsed,
+            });
+            continue;
+          }
           const normalized = normalizeModifiedWorkout(workout!, parsed.data.workout);
           await writeUsageLog(true);
-          return { scope, changeSummary: parsed.data.changeSummary, workout: normalized };
+          return {
+            scope,
+            changeSummary: parsed.data.changeSummary,
+            changeReport: buildChangeReport([workout!], [normalized], parsed.data.highlights ?? []),
+            workout: normalized,
+          };
         }
       }
 

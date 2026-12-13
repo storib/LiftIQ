@@ -32,6 +32,8 @@ struct UserProfile: Codable, Hashable {
     /// Nil or 0 means never — the feature is opt-in, so nothing changes for
     /// anyone who doesn't set it. See `ProgramRefresh`.
     var programRefreshWeeks: Int? = nil
+    /// How much new blocks and programs change. Nil means `.balanced`.
+    var trainingVariety: TrainingVariety? = nil
 }
 
 /// A named set of available equipment. The default setup mirrors
@@ -89,6 +91,10 @@ extension UserProfile {
     var effectiveGymSetup: GymSetup {
         let setups = effectiveGymSetups
         return setups.first { $0.isDefault } ?? setups[0]
+    }
+
+    var effectiveTrainingVariety: TrainingVariety {
+        trainingVariety ?? .balanced
     }
 
     var effectiveWeightIncrements: WeightIncrements {

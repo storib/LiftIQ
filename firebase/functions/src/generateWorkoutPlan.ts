@@ -7,8 +7,14 @@ import {
 } from "./prompts/workoutGeneration";
 import {
   GenerateWorkoutPlanRequestSchema,
+  ProgramNotesSchema,
   WorkoutPlanSchema,
 } from "./validators/schemas";
+import {
+  buildProgramReport,
+  collectAvoidedExerciseIds,
+  renderTrainingContext,
+} from "./trainingContext";
 import { CLAUDE_MODEL, THINKING_DISABLED } from "./models";
 import { assertWithinDailyQuota } from "./rateLimit";
 import { getApps, initializeApp } from "firebase-admin/app";
@@ -149,6 +155,27 @@ export const SAVE_WORKOUT_PLAN_TOOL = {
   },
 };
 
+// generateWorkoutPlan's own tool: the shared plan shape plus optional
+// programNotes, the reasons shown to the lifter when their history shaped the
+// plan. A separate constant so modifyWorkout's tools (which embed the plan
+// shape) never see programNotes. Static, so the tool block stays cacheable.
+export const GENERATE_WORKOUT_PLAN_TOOL = {
+  ...SAVE_WORKOUT_PLAN_TOOL,
+  input_schema: {
+    ...SAVE_WORKOUT_PLAN_TOOL.input_schema,
+    properties: {
+      ...SAVE_WORKOUT_PLAN_TOOL.input_schema.properties,
+      programNotes: {
+        type: ["array", "null"],
+        maxItems: 6,
+        items: { type: "string", maxLength: 240 },
+        description:
+          "Only when Training History is provided: up to 5 short sentences to the lifter, each naming a concrete reason from their history.",
+      },
+    },
+  },
+};
+
 type AttemptResult = {
   message: Anthropic.Message;
   toolInput: unknown;
@@ -279,8 +306,8 @@ async function generatePlanAttempt(
     thinking: THINKING_DISABLED,
     system,
     messages: [{ role: "user", content: userPrompt }],
-    tools: [SAVE_WORKOUT_PLAN_TOOL],
-    tool_choice: { type: "tool", name: SAVE_WORKOUT_PLAN_TOOL.name },
+    tools: [GENERATE_WORKOUT_PLAN_TOOL],
+    tool_choice: { type: "tool", name: GENERATE_WORKOUT_PLAN_TOOL.name },
   });
 
   let firstToolInput: unknown = null;
@@ -340,6 +367,9 @@ export const generateWorkoutPlan = onCall(
       sessionDurationMinutes,
       injuries,
       templateType,
+      performanceSummary,
+      trainingVariety,
+      avoidedExerciseIds,
     } = parsedRequest.data;
 
     const db = getFirestore();
@@ -390,6 +420,17 @@ ${serializeExercisesForPrompt(availableExercises)}`,
       },
     ];
 
+    // Per-user history and preferences go in the user message, after the
+    // cache breakpoint. Empty for older app builds, which then send exactly
+    // the prompt they always did.
+    const exerciseNames = new Map(
+      exercises.map((ex) => [ex.id, typeof ex.name === "string" ? ex.name : ""]),
+    );
+    const trainingContextBlock = renderTrainingContext(
+      { performanceSummary, trainingVariety, avoidedExerciseIds },
+      exerciseNames,
+    );
+
     const userPrompt = `Create a ${templateType} workout plan with these parameters:
 - Experience Level: ${experienceLevel}
 - Goals: ${JSON.stringify(goals)}
@@ -417,7 +458,9 @@ When the plan is finalized, call the save_workout_plan tool with the complete pl
 - aiGenerated: true, isActive: true
 - userId and planId can be empty strings; the server fills them in.
 - Generate unique string ids (e.g. uuid v4) for the plan, each workout, each exerciseGroup, each exercise, and each warm-up set.
-- repsMax must be >= repsMin.`;
+- repsMax must be >= repsMin.${trainingContextBlock ? `
+
+${trainingContextBlock}` : ""}`;
 
     const maxAttempts = 2;
     const attempts: AttemptResult[] = [];
@@ -471,6 +514,7 @@ When the plan is finalized, call the save_workout_plan tool with the complete pl
       const client = new Anthropic({ apiKey: anthropicApiKey.value(), timeout: 170_000 });
 
       let plan: ReturnType<typeof WorkoutPlanSchema.parse> | null = null;
+      let programNotes: string[] = [];
 
       for (let i = 0; i < maxAttempts; i++) {
         const attempt = await generatePlanAttempt(
@@ -507,7 +551,17 @@ When the plan is finalized, call the save_workout_plan tool with the complete pl
           );
           continue;
         }
+        const avoidedUsed = collectAvoidedExerciseIds(parsed.data.workouts, avoidedExerciseIds);
+        if (avoidedUsed.length > 0) {
+          console.error(
+            `generateWorkoutPlan attempt ${i + 1}/${maxAttempts} used avoided exercises`,
+            { avoidedUsed },
+          );
+          continue;
+        }
         plan = parsed.data;
+        const notes = ProgramNotesSchema.safeParse(attempt.toolInput);
+        programNotes = notes.success ? (notes.data.programNotes ?? []) : [];
         break;
       }
 
@@ -610,7 +664,17 @@ When the plan is finalized, call the save_workout_plan tool with the complete pl
 
       await writeUsageLog(true);
 
-      return normalizedPlan;
+      // The plan's fields stay at the top level so older app builds decode
+      // the response unchanged; programReport is extra and ignored by them.
+      const previousExerciseIds = performanceSummary?.previousPrograms?.[0]?.exerciseIds ?? null;
+      return {
+        ...normalizedPlan,
+        programReport: buildProgramReport(
+          normalizedPlan,
+          previousExerciseIds,
+          performanceSummary ? programNotes : [],
+        ),
+      };
     } catch (error: any) {
       console.error("generateWorkoutPlan failed", {
         name: error?.name,

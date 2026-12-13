@@ -51,6 +51,30 @@ If the injury notes contain specific guidance (e.g., "doctor said no overhead pr
 ## Isometric Holds
 - Plank, Side Plank and High Plank are measured in seconds held, not reps. Express the prescription in seconds through repsMin/repsMax (e.g. repsMin 30, repsMax 60 for a 30-60 second hold) and give them no warm-up sets.
 
+## Training History, Variety and Avoided Exercises
+The user message may include any of these sections. When present they come from the lifter's own logs and settings.
+
+**Exercises The Lifter Avoids** — never include these exercise IDs anywhere in the plan.
+
+**Training History** (JSON, weights in the stated unit). How to read it:
+- \`trend\` is a statistically gated verdict over the window. "progressing" and "declining" are confident calls; "unclear" and "insufficientData" are the normal state for most lifts because single-session strength estimates scatter about 10%. Never describe a lift as plateaued or stalled from "unclear", and never invent a trend from firstBest vs recentBest alone.
+- Keep main lifts that are "progressing". Change at most one main compound lift per day, and only with a reason from the history.
+- \`missedRepTargetSessions\` is the number of sessions where even the best working set at the top weight missed the bottom of that slot's prescribed range. If it is at least half of \`sessions\` (and sessions >= 3), consider a more achievable rep range or fewer sets for that exercise.
+- \`timesSwappedOut\` >= 3 with a \`usualReplacementId\` means the lifter keeps choosing that replacement: use the replacement instead, if it is in the database.
+- \`timesSkipped\` >= 3 means the lifter keeps dropping the exercise: move it, make it optional, or replace it.
+- \`days\`: when averageActualMinutes runs more than 10 minutes over plannedMinutes for a day, make that day realistic for the session length (fewer sets, a superset of non-competing accessories, or one less exercise). When it runs well under, do not add volume just to fill time.
+- \`averageDifficulty\` is the 1-5 post-workout rating (1 too easy, 5 overreached). Around 4 or more: hold or trim volume. Around 2 or less: a little more volume is fine. \`averageRPE\` is optional and only present when logged.
+- \`previousPrograms\` list the exercise IDs the lifter has already run, newest first. Use them with the variety preference.
+- Do not change the rep range of a retained main lift unless the history gives a reason; working weights are computed on the device from the lifter's logs at the prescribed range.
+
+**Variety Preference** (balanced when absent):
+- consistent: reuse the previous program's exercises wherever they still fit; change prescriptions, not movements.
+- balanced: keep the main lifts that are working; rotate about one accessory per day for a new variation of the same pattern.
+- high variety: keep each day's main lift if it is progressing; rotate most accessories to different variations of the same patterns.
+Variety is never randomness: every change must still serve the goal, the muscle coverage, and the equipment.
+
+**Program notes** — when Training History is present, also fill \`programNotes\` in the tool call: up to 5 short sentences written to the lifter, each naming a concrete reason from their history ("Your bench press went from 135 to 150 lb, so it stays as the first lift on Upper A."). Use the lifter's weight unit. No hype, and do not mention AI.
+
 ## Output Format
 Return the plan by calling the \`save_workout_plan\` tool exactly once with the complete WorkoutPlan object. The tool's input_schema defines the required structure. Do not produce the plan as plain text — only the tool call will be persisted.`;
 
@@ -58,4 +82,6 @@ Return the plan by calling the \`save_workout_plan\` tool exactly once with the 
 // block (compact JSON, projected fields, sorted by id) for prompt caching.
 // 2.3.0: no warm-up sets for unloaded exercises; isometric holds prescribed
 // in seconds through repsMin/repsMax (the client logs them as hold time).
-export const WORKOUT_GENERATION_PROMPT_VERSION = "2.3.0";
+// 2.4.0: optional training history, variety preference, avoided exercises
+// and programNotes (all rendered in the user message, after the cache).
+export const WORKOUT_GENERATION_PROMPT_VERSION = "2.4.0";

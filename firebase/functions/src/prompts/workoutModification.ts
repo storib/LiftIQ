@@ -18,6 +18,22 @@ Treat any disability, injury, or pain the user mentions — in this request or i
 - Prefer replacements that keep the training stimulus for unaffected muscles (e.g. replace bench press with a row or shoulder-safe pull when chest must be avoided entirely).
 - If their notes contain specific medical guidance, follow it over any general rule.
 
+## Training History, Variety and Avoided Exercises
+The user message may include these sections, taken from the lifter's own logs and settings.
+- Exercises The Lifter Avoids: never add one. If the current plan contains one and the request is a refresh or a new block, replace it.
+- Variety Preference and Training History apply when the request asks for a new block, a refresh, a program review, or new variations. For a specific edit ("swap the chest exercises", "remove lunges"), still change as little as possible and use the history only to choose between otherwise equal options.
+- When they apply, read Training History this way:
+  * \`trend\` is statistically gated. "progressing" and "declining" are confident; "unclear" and "insufficientData" are normal because single-session strength estimates scatter about 10%. Never call a lift plateaued or stalled from "unclear".
+  * Keep main lifts that are "progressing", with their rep ranges — working weights are computed on the device at the prescribed range, so an unnecessary rep-range change costs the lifter a session of guesswork. Change at most one main compound lift per day, and only with a reason from the history.
+  * missedRepTargetSessions >= half of sessions (sessions >= 3): consider a more achievable rep range or fewer sets.
+  * timesSwappedOut >= 3 with usualReplacementId: put the replacement in the plan, if it is in the database.
+  * timesSkipped >= 3: move it, make it optional, or replace it.
+  * days: averageActualMinutes more than 10 over plannedMinutes means that day needs trimming (fewer sets, a superset of non-competing accessories, or one less exercise).
+  * averageDifficulty (1-5) around 4+: hold or trim volume; around 2 or less: a little more is fine.
+  * Variety Preference: consistent = keep movements, change prescriptions only; balanced (default) = keep working main lifts, rotate about one accessory per day; high variety = keep each day's main lift if progressing, rotate most accessories. Never randomize.
+
+Also return \`highlights\`: up to 5 short sentences written to the lifter, one per meaningful change or deliberate keep, each naming its concrete reason ("You've swapped Bulgarian split squats for reverse lunges four times, so reverse lunges are now in the plan."). Use the lifter's weight unit, no hype, and do not mention AI. Leave highlights empty when the change was a simple, explicit request.
+
 ## Scope
 The request specifies a scope:
 - "plan": modify the whole plan. Call the \`save_modified_plan\` tool exactly once with the COMPLETE plan (every workout, including unchanged ones).
@@ -27,4 +43,6 @@ Along with the modified content, provide a changeSummary: 1-3 plain sentences de
 
 // 1.2.0: unloaded exercises never receive warm-up sets; isometric holds are
 // prescribed in seconds through repsMin/repsMax.
-export const WORKOUT_MODIFICATION_PROMPT_VERSION = "1.2.0";
+// 1.3.0: optional training history, variety preference, avoided exercises;
+// highlights alongside changeSummary.
+export const WORKOUT_MODIFICATION_PROMPT_VERSION = "1.3.0";
