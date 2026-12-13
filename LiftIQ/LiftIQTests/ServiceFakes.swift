@@ -195,21 +195,21 @@ final class FakeWorkoutService: WorkoutServicing {
         plan: SlotHistory.PlanShape,
         excludingSessionId: String?,
         limit: Int
-    ) async throws -> [String: [ExerciseLog]] {
+    ) async throws -> [String: SlotHistory.Lookup] {
         slotLogsRequests.append((slots, plan))
         recentLogsRequests.append((userId, Set(slots.map(\.exerciseId)), excludingSessionId, limit))
         if let recentLogsError { throw recentLogsError }
         guard slotHistoryFromSessions else {
             let ids = Set(slots.map(\.exerciseId))
             return recentLogsByExerciseId.filter { ids.contains($0.key) }
-                .mapValues { Array($0.prefix(limit)) }
+                .mapValues { SlotHistory.Lookup(logs: Array($0.prefix(limit))) }
         }
         let history = recentSessions.filter { $0.id != excludingSessionId && $0.status == .completed }
-        var logs: [String: [ExerciseLog]] = [:]
-        for slot in slots where logs[slot.exerciseId] == nil {
-            logs[slot.exerciseId] = SlotHistory.recentLogs(for: slot, in: history, plan: plan, limit: limit)
+        var result: [String: SlotHistory.Lookup] = [:]
+        for slot in slots where result[slot.exerciseId] == nil {
+            result[slot.exerciseId] = SlotHistory.lookup(for: slot, in: history, plan: plan, limit: limit)
         }
-        return logs
+        return result
     }
 }
 

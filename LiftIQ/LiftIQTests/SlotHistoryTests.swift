@@ -103,29 +103,34 @@ final class SlotHistoryTests: XCTestCase {
         XCTAssertEqual(volumeLogs.map(\.sessionId), [volumeSession.id])
     }
 
-    func testASiblingSlotIsNeverAStandInButAnotherProgramIs() {
+    func testOutsidePlanLogsAreAReferenceNeverProgressionInput() {
         let shape = SlotHistory.PlanShape(plan: plan)
         let slot = SlotHistory.Slot(exerciseId: "bench", slotId: volume.id, dayId: "day-1")
 
-        XCTAssertTrue(SlotHistory.recentLogs(for: slot, in: heavySessions, plan: shape).isEmpty)
+        // A sibling slot's sessions are neither history nor a reference.
+        let siblingOnly = SlotHistory.lookup(for: slot, in: heavySessions, plan: shape)
+        XCTAssertTrue(siblingOnly.logs.isEmpty)
+        XCTAssertNil(siblingOnly.reference)
 
         let oldProgram = session(daysAgo: 30, planId: "old-plan", dayId: "old-day", slotId: "old-slot",
                                  weight: 65, reps: [10, 10, 10])
-        let logs = SlotHistory.recentLogs(for: slot, in: heavySessions + [oldProgram], plan: shape)
-        XCTAssertEqual(logs.map(\.sessionId), [oldProgram.id])
-        XCTAssertTrue(
-            SlotHistory.recentLogs(for: slot, in: [oldProgram], plan: shape, allowUnrelated: false).isEmpty,
-            "Today's coach reads stay inside the plan"
-        )
+        let carried = SlotHistory.lookup(for: slot, in: heavySessions + [oldProgram], plan: shape)
+        XCTAssertTrue(carried.logs.isEmpty, "an earlier program is not this slot's progression input")
+        XCTAssertEqual(carried.reference?.sessionId, oldProgram.id)
+
+        let withOwn = SlotHistory.lookup(for: slot, in: [volumeSession, oldProgram], plan: shape)
+        XCTAssertEqual(withOwn.logs.map(\.sessionId), [volumeSession.id])
+        XCTAssertNil(withOwn.reference, "no reference once the slot has its own history")
     }
 
     func testWithoutAPlanEverySessionCounts() {
-        let logs = SlotHistory.recentLogs(
+        let lookup = SlotHistory.lookup(
             for: .init(exerciseId: "bench", slotId: nil, dayId: nil),
             in: heavySessions + [volumeSession], plan: .none
         )
-        XCTAssertEqual(logs.count, 4)
-        XCTAssertEqual(logs.first?.sessionId, heavySessions[0].id, "newest first")
+        XCTAssertEqual(lookup.logs.count, 4, "no plan: every log of the exercise is history")
+        XCTAssertEqual(lookup.logs.first?.sessionId, heavySessions[0].id, "newest first")
+        XCTAssertNil(lookup.reference)
     }
 
     // MARK: - Workout screen
@@ -159,5 +164,37 @@ final class SlotHistoryTests: XCTestCase {
         XCTAssertEqual(vm.previousLogs["bench"]?.sessionId, volumeSession.id)
         XCTAssertEqual(vm.progressionSuggestions["bench"], todayVolume)
         XCTAssertLessThan(todayVolume.suggestedWeight, 100, "graded on 70 kg volume work, not the 100 kg heavy day")
+    }
+
+    func testNewProgramDoesNotHoldTheOldHeavyWeightForMoreReps() async {
+        // Old program: heavy bench 3-5 at 100 kg and volume bench 10-12 at
+        // 70 kg; the newest old session is the heavy day. New program: one
+        // bench slot at 8-12. Pooling would hold 100 kg for 8 reps.
+        let old = [
+            session(daysAgo: 2, planId: "old-plan", dayId: "old-heavy", slotId: "old-heavy-bench", weight: 100, reps: [5, 5, 5]),
+            session(daysAgo: 5, planId: "old-plan", dayId: "old-volume", slotId: "old-volume-bench", weight: 70, reps: [12, 12, 11]),
+        ]
+        let single = planned("bench", day: "new-day", repsMin: 8, repsMax: 12)
+        let newDay = day("new-day", "Upper", [single], number: 1)
+        var newPlan = plan
+        newPlan.id = "new-plan"
+        newPlan.workouts = [newDay]
+
+        let workout = FakeWorkoutService()
+        workout.plans = [newPlan]
+        workout.recentSessions = old
+        workout.slotHistoryFromSessions = true
+        let vm = WorkoutExecutionViewModel(
+            template: newDay, userId: "u1", planId: "new-plan",
+            workoutService: workout, exerciseService: FakeExerciseService(),
+            progressService: FakeProgressService(), progressionService: ProgressionService()
+        )
+        defer { vm.stopTimers() }
+
+        await vm.start(userUnitSystem: .metric)
+
+        XCTAssertNil(vm.progressionSuggestions["bench"], "no hold at the heavy weight")
+        XCTAssertNil(vm.previousLogs["bench"], "no pre-filled 100 kg either")
+        XCTAssertEqual(vm.referenceLogs["bench"]?.sessionId, old[0].id, "shown as a reference only")
     }
 }

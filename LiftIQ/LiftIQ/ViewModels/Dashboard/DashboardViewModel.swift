@@ -249,8 +249,7 @@ final class DashboardViewModel {
     /// floor and report misses that never happened. Slot matching lives in
     /// `SlotHistory`, shared with the workout screen so both show the same
     /// suggestion. A mid-workout swap is a different exercise in the slot,
-    /// so it is not that slot's history. Only this plan's sessions count
-    /// here: a coach read about the plan shouldn't lean on other programs.
+    /// so it is not that slot's history.
     static func currentSuggestions(
         plan: WorkoutPlan,
         sessions: [WorkoutSession],
@@ -267,8 +266,7 @@ final class DashboardViewModel {
                     for: SlotHistory.Slot(exerciseId: planned.exerciseId, slotId: planned.id, dayId: day.id),
                     in: planSessions,
                     plan: shape,
-                    limit: 5,
-                    allowUnrelated: false
+                    limit: 5
                 )
                 guard !logs.isEmpty,
                       let suggestion = progressionService.suggest(

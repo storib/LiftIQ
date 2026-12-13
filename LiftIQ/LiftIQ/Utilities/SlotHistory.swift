@@ -51,8 +51,7 @@ enum SlotHistory {
         /// prescription, never used as this slot's history.
         case otherSlot
         /// Same exercise, but no tie to any slot of this plan (an ad hoc
-        /// workout, an earlier program). Used only when the slot has no
-        /// history of its own.
+        /// workout, an earlier program). Shown as a reference only.
         case unrelated
     }
 
@@ -64,6 +63,10 @@ enum SlotHistory {
         plan: PlanShape
     ) -> Relation? {
         guard log.exerciseId == slot.exerciseId else { return nil }
+        // No plan (an ad hoc workout, or a plan that couldn't be loaded):
+        // there are no slots to tell apart, so every log of the exercise is
+        // history, as before slot matching existed.
+        if plan == .none { return .sameSlot }
         if let logged = log.plannedExerciseId, plan.slotIds.contains(logged) {
             if let slotId = slot.slotId { return logged == slotId ? .sameSlot : .otherSlot }
             // A slot-less lookup (an old resumed session) can still tell
@@ -78,37 +81,58 @@ enum SlotHistory {
 
     /// History for one slot, newest first, at most `limit` logs (one per
     /// session). `sessions` must already be the eligible history: completed
-    /// and without the in-flight session.
-    ///
-    /// Logs from this slot win. With none, and `allowUnrelated`, logs of the
-    /// same exercise from outside the plan stand in, so a lift carried over
-    /// from an earlier program still gets a starting weight. Logs from a
-    /// sibling slot are never used.
+    /// and without the in-flight session. Only this slot's own logs count:
+    /// this is progression input, and a sibling slot or an earlier
+    /// program's logs carry someone else's prescription.
     static func recentLogs(
         for slot: Slot,
         in sessions: [WorkoutSession],
         plan: PlanShape,
-        limit: Int = 5,
-        allowUnrelated: Bool = true
+        limit: Int = 5
     ) -> [ExerciseLog] {
-        let ordered = sessions.sorted { $0.startedAt > $1.startedAt }
         var own: [ExerciseLog] = []
-        var unrelated: [ExerciseLog] = []
-        for session in ordered where own.count < limit {
-            var sessionOwn: ExerciseLog?
-            var sessionUnrelated: ExerciseLog?
-            for log in session.exerciseLogs {
-                switch relation(of: log, in: session, to: slot, plan: plan) {
-                case .sameSlot: if sessionOwn == nil { sessionOwn = log }
-                case .unrelated: if sessionUnrelated == nil { sessionUnrelated = log }
-                case .otherSlot, nil: continue
-                }
+        for session in sessions.sorted(by: { $0.startedAt > $1.startedAt }) where own.count < limit {
+            if let log = session.exerciseLogs.first(where: {
+                relation(of: $0, in: session, to: slot, plan: plan) == .sameSlot
+            }) {
+                own.append(log)
             }
-            if let sessionOwn { own.append(sessionOwn) }
-            if let sessionUnrelated, unrelated.count < limit { unrelated.append(sessionUnrelated) }
         }
-        if !own.isEmpty || !allowUnrelated { return own }
-        return unrelated
+        return own
+    }
+
+    /// The most recent log of the exercise from outside the plan (an earlier
+    /// program, an ad hoc workout), for a "last time" reference when the slot
+    /// has no history of its own. Display only: never progression input or a
+    /// pre-filled weight, because the old program may have run this lift at
+    /// a different rep range (a heavy 5-rep day graded against a new 8-12
+    /// slot would hold a 5RM for 8 reps).
+    static func referenceLog(
+        for slot: Slot,
+        in sessions: [WorkoutSession],
+        plan: PlanShape
+    ) -> ExerciseLog? {
+        for session in sessions.sorted(by: { $0.startedAt > $1.startedAt }) {
+            if let log = session.exerciseLogs.first(where: {
+                relation(of: $0, in: session, to: slot, plan: plan) == .unrelated
+            }) {
+                return log
+            }
+        }
+        return nil
+    }
+
+    /// What one slot's lookup returns.
+    struct Lookup: Equatable {
+        /// This slot's own logs, newest first: progression input.
+        var logs: [ExerciseLog] = []
+        /// With no own logs, the latest outside-plan log, for display only.
+        var reference: ExerciseLog?
+    }
+
+    static func lookup(for slot: Slot, in sessions: [WorkoutSession], plan: PlanShape, limit: Int = 5) -> Lookup {
+        let logs = recentLogs(for: slot, in: sessions, plan: plan, limit: limit)
+        return Lookup(logs: logs, reference: logs.isEmpty ? referenceLog(for: slot, in: sessions, plan: plan) : nil)
     }
 
     private static func sameDay(_ session: WorkoutSession, _ slot: Slot) -> Bool {

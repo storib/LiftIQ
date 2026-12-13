@@ -215,14 +215,14 @@ final class WorkoutService {
         plan: SlotHistory.PlanShape,
         excludingSessionId: String? = nil,
         limit: Int = 5
-    ) async throws -> [String: [ExerciseLog]] {
+    ) async throws -> [String: SlotHistory.Lookup] {
         let sessions = try await sessionRepository.getSessions(userId: userId, limit: 100)
             .filter { $0.id != excludingSessionId && $0.status == .completed }
-        var logs: [String: [ExerciseLog]] = [:]
-        for slot in slots where logs[slot.exerciseId] == nil {
-            logs[slot.exerciseId] = SlotHistory.recentLogs(for: slot, in: sessions, plan: plan, limit: limit)
+        var result: [String: SlotHistory.Lookup] = [:]
+        for slot in slots where result[slot.exerciseId] == nil {
+            result[slot.exerciseId] = SlotHistory.lookup(for: slot, in: sessions, plan: plan, limit: limit)
         }
-        return logs
+        return result
     }
 }
 
