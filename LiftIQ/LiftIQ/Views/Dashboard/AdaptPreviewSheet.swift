@@ -6,6 +6,8 @@ struct AdaptPreviewSheet: View {
     @Environment(AppDependencies.self) private var dependencies
     @Environment(\.dismiss) private var dismiss
     @Bindable var viewModel: AdaptWorkoutViewModel
+    /// Today already carries an accepted adjustment and this one stacks on it.
+    var buildsOnEarlier = false
     let onAccept: (AdaptedWorkout) -> Void
 
     @State private var showingConsent = false
@@ -296,7 +298,9 @@ struct AdaptPreviewSheet: View {
                         .frame(maxWidth: .infinity)
                 }
             } footer: {
-                if result.record.kind == .readiness {
+                if buildsOnEarlier {
+                    Text("Goes on top of today's earlier adjustment. Only today changes.")
+                } else if result.record.kind == .readiness {
                     Text("Only today changes. Next time's weights come from your last normal session, so an easy day can't set you back.")
                 } else {
                     Text("Only today's session changes. Your saved plan stays as it is.")

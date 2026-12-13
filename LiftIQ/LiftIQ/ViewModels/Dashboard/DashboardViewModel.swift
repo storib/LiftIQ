@@ -17,16 +17,29 @@ final class DashboardViewModel {
     }
 
     /// The accepted adaptation, while it still belongs to today's day.
-    private var currentAdaptation: AdaptedWorkout? {
+    var currentAdaptation: AdaptedWorkout? {
         guard let adaptedWorkout, adaptedWorkout.sourceTemplateId == todayWorkout?.id,
               adaptedWorkout.planId == activePlanId else { return nil }
         return adaptedWorkout
     }
 
-    /// `.ready` unless the lifter accepted a "feeling beat up" adjustment.
+    /// `.ready` unless the lifter accepted a "feeling beat up" adjustment
+    /// (possibly with another adaptation stacked on top).
     var todaysReadinessLevel: ReadinessLevel {
-        guard let record = currentAdaptation?.record, record.kind == .readiness else { return .ready }
-        return record.readiness?.level ?? .ready
+        currentAdaptation?.record.readiness?.level ?? .ready
+    }
+
+    /// What a new adaptation of `kind` starts from. Adaptations stack (beat
+    /// up and short on time is the common pair), so it builds on the
+    /// accepted one, unless that already includes `kind`, which it replaces.
+    func adaptationBase(for kind: WorkoutAdaptationKind) -> (template: WorkoutTemplate, stacksOn: AdaptedWorkout?)? {
+        guard let todayWorkout else { return nil }
+        guard let current = currentAdaptation, !current.includes(kind) else { return (todayWorkout, nil) }
+        return (current.template, current)
+    }
+
+    func acceptAdaptation(_ adapted: AdaptedWorkout, stackedOn previous: AdaptedWorkout?) {
+        adaptedWorkout = previous.map { adapted.stacked(on: $0) } ?? adapted
     }
 
     /// Suggestions as Today prints them. On an easy day these are the
@@ -291,6 +304,7 @@ final class DashboardViewModel {
             strength = ProgressOverview.compute(
                 records: records,
                 sessionDates: blockSessions.map(\.startedAt),
+                easySessionIds: Set(blockSessions.filter(\.isReadinessAdjusted).map(\.id)),
                 through: referenceDate,
                 calendar: calendar
             ).strengthChangePercent

@@ -49,10 +49,16 @@ struct ProgressOverview {
     static func compute(
         records: [ProgressRecord],
         sessionDates: [Date] = [],
+        easySessionIds: Set<String> = [],
         through: Date = Date(),
         calendar: Calendar = .current
     ) -> ProgressOverview {
         let usable = records.filter { $0.estimated1RM > 0 }
+        // Readiness-adjusted ("rough day") sessions were ~10% light on
+        // purpose: real volume, but not a strength reading.
+        let strengthRecords = usable.filter { record in
+            record.sessionId.map { !easySessionIds.contains($0) } ?? true
+        }
         func weekStart(_ date: Date) -> Date {
             calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? date
         }
@@ -61,7 +67,7 @@ struct ProgressOverview {
         // Two sessions instead of one halves the odds that a single outlier
         // day defines "where you started".
         var baselines: [String: Double] = [:]
-        let byExercise = Dictionary(grouping: usable, by: \.exerciseId)
+        let byExercise = Dictionary(grouping: strengthRecords, by: \.exerciseId)
         for (exerciseId, recs) in byExercise {
             let first = recs.sorted { $0.date < $1.date }.prefix(2).map { log($0.estimated1RM) }
             baselines[exerciseId] = first.reduce(0, +) / Double(first.count)
@@ -70,12 +76,13 @@ struct ProgressOverview {
         var deltasByWeek: [Date: [Double]] = [:]
         var volumeByWeek: [Date: Double] = [:]
         var daysByWeek: [Date: Set<Date>] = [:]
-        for record in usable {
-            let week = weekStart(record.date)
+        for record in strengthRecords {
             if let baseline = baselines[record.exerciseId] {
-                deltasByWeek[week, default: []].append(log(record.estimated1RM) - baseline)
+                deltasByWeek[weekStart(record.date), default: []].append(log(record.estimated1RM) - baseline)
             }
-            volumeByWeek[week, default: 0] += record.totalVolume
+        }
+        for record in usable {
+            volumeByWeek[weekStart(record.date), default: 0] += record.totalVolume
         }
         for date in sessionDates.isEmpty ? usable.map(\.date) : sessionDates {
             daysByWeek[weekStart(date), default: []].insert(calendar.startOfDay(for: date))
@@ -109,7 +116,7 @@ struct ProgressOverview {
         // not fully independent (shared fatigue, sleep, and formula bias).
         var trend: StrengthTrend?
         if !index.isEmpty {
-            let meanPerWeek = Double(usable.count) / Double(index.count)
+            let meanPerWeek = Double(strengthRecords.count) / Double(index.count)
             let sd = max(StrengthTrend.observationSD / meanPerWeek.squareRoot(), 0.035)
             trend = StrengthTrend.fit(
                 dates: index.map(\.weekStart),

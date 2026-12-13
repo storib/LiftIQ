@@ -144,6 +144,9 @@ final class ReadinessTests: XCTestCase {
         let adjusted = Readiness.adjusted(stall, level: .easier, exercise: nil, increments: .standard)
         XCTAssertEqual(adjusted.suggestedWeight, 90)
         XCTAssertFalse(adjusted.isStalled)
+        let rough = Readiness.adjusted(stall, level: .rough, exercise: nil, increments: .standard)
+        XCTAssertEqual(rough.suggestedWeight, 90, "the back-off is the light day; no second 10% on top")
+        XCTAssertEqual(rough.reason, .easyDay(anchorKg: 90, lighter: false))
     }
 
     func testBodyweightHoldsAndReadyDaysAreUntouched() {
@@ -220,6 +223,51 @@ final class ReadinessTests: XCTestCase {
         let session = benchSession(daysAgo: 1, weight: 100, reps: [12, 12, 12], readiness: checkIn(.ok, .ok, .good))
         XCTAssertFalse(session.isReadinessAdjusted)
         XCTAssertEqual(session.readinessLevel, .ready)
+    }
+
+    // MARK: - Stacking
+
+    func testShortOnTimeOnTopOfAnEasyDayKeepsTheCheckIn() {
+        let easy = Readiness.adapt(push, checkIn: checkIn(.rough, .rough, .ok), context: context, now: t0)
+        XCTAssertTrue(easy.includes(.readiness))
+        XCTAssertFalse(easy.includes(.shortOnTime))
+        let short = WorkoutAdapter.shortOnTime(easy.template, targetMinutes: 15, context: context, now: t0)
+        let stacked = short.stacked(on: easy)
+
+        XCTAssertEqual(stacked.record.kind, .shortOnTime)
+        XCTAssertEqual(stacked.record.readiness, easy.record.readiness)
+        XCTAssertEqual(stacked.record.targetMinutes, 15)
+        XCTAssertEqual(stacked.changes.count, easy.changes.count + short.changes.count)
+        XCTAssertEqual(stacked.minutesBefore, easy.minutesBefore)
+        XCTAssertEqual(stacked.sourceTemplateId, push.id)
+        XCTAssertTrue(stacked.includes(.readiness), "picking readiness again starts over instead of cutting twice")
+
+        var session = benchSession(daysAgo: 0, weight: 100, reps: [10])
+        session.adaptation = stacked.record
+        XCTAssertEqual(session.readinessLevel, .rough)
+        XCTAssertTrue(session.isReadinessAdjusted)
+    }
+
+    // MARK: - Progress tab
+
+    func testEasyDayRecordsCountAsVolumeButNotStrength() {
+        let calendar = Calendar(identifier: .gregorian)
+        func record(_ weeksAgo: Int, e1RM: Double, session: String) -> ProgressRecord {
+            ProgressRecord(
+                id: "\(session)_bench", userId: "u1", exerciseId: "bench",
+                date: t0.addingTimeInterval(-Double(weeksAgo) * 7 * 86_400),
+                estimated1RM: e1RM, bestSetWeight: e1RM * 0.75, bestSetReps: 10,
+                totalVolume: 1000, totalSets: 3, sessionId: session
+            )
+        }
+        let records = (1...6).map { record($0, e1RM: 100, session: "s\($0)") } + [record(0, e1RM: 90, session: "easy")]
+
+        let filtered = ProgressOverview.compute(records: records, easySessionIds: ["easy"], through: t0, calendar: calendar)
+        let unfiltered = ProgressOverview.compute(records: records, through: t0, calendar: calendar)
+
+        XCTAssertEqual(filtered.strengthChangePercent ?? 99, 0, accuracy: 0.001, "no dip from the rough day")
+        XCTAssertLessThan(unfiltered.strengthChangePercent ?? 0, -5)
+        XCTAssertEqual(filtered.weeklyVolume.last?.value, 1000, "the work still counts as volume")
     }
 
     // MARK: - Workout screen

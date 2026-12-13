@@ -59,6 +59,11 @@ struct DashboardView: View {
     private func adaptedSummary(_ adapted: AdaptedWorkout) -> String {
         let count = adapted.changes.count
         let changes = "\(count) change\(count == 1 ? "" : "s")"
+        if adapted.record.kind != .readiness, let level = adapted.record.readiness?.level, level > .ready {
+            // Stacked on a readiness check-in: say so, the load rules still apply.
+            let base = adapted.record.kind == .shortOnTime ? "~\(adapted.minutesAfter) min" : "adjusted"
+            return "\(level == .rough ? "Rough" : "Easy") day · \(base) · \(changes)"
+        }
         switch adapted.record.kind {
         case .shortOnTime: return "Adjusted to ~\(adapted.minutesAfter) min · \(changes)"
         case .equipmentBusy: return "Adjusted for busy equipment · \(changes)"
@@ -213,13 +218,13 @@ struct DashboardView: View {
             adjustSheet
         }
         .sheet(item: $adaptRequest) { kind in
-            if let template = viewModel.todayWorkout,
+            if let base = viewModel.adaptationBase(for: kind),
                let profile = dependencies.authService.currentUser?.profile,
                let userId = dependencies.authService.currentUserId {
                 AdaptPreviewSheet(
                     viewModel: AdaptWorkoutViewModel(
                         kind: kind,
-                        template: template,
+                        template: base.template,
                         profile: profile,
                         userId: userId,
                         exerciseService: dependencies.exerciseService,
@@ -228,7 +233,8 @@ struct DashboardView: View {
                         memory: dependencies.memoryService,
                         betaEvents: dependencies.betaEvents
                     ),
-                    onAccept: { adapted in viewModel.adaptedWorkout = adapted }
+                    buildsOnEarlier: base.stacksOn != nil,
+                    onAccept: { adapted in viewModel.acceptAdaptation(adapted, stackedOn: base.stacksOn) }
                 )
                 .environment(dependencies)
             }

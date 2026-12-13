@@ -200,14 +200,15 @@ extension WorkoutSession {
     /// The lifter took work away for a rough day. Still a real session
     /// (streaks, blocks, PRs), but `SlotHistory` skips it as progression
     /// input: lighter, shorter work says nothing about what's next.
+    /// Read from `adaptation.readiness`, not the kind: a readiness check-in
+    /// stays in force when "I have 30 min" is stacked on top of it.
     var isReadinessAdjusted: Bool {
-        adaptation?.kind == .readiness && (adaptation?.readiness?.level ?? .ready) > .ready
+        readinessLevel > .ready
     }
 
     /// The readiness level this session runs at; `.ready` when unadjusted.
     var readinessLevel: ReadinessLevel {
-        guard adaptation?.kind == .readiness else { return .ready }
-        return adaptation?.readiness?.level ?? .ready
+        adaptation?.readiness?.level ?? .ready
     }
 
     /// An in-progress session older than the stale threshold — almost

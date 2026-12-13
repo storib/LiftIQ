@@ -138,7 +138,8 @@ struct ProgressHighlight: Equatable {
         struct Point { let date: Date; let e1RM: Double; let weightKg: Double; let reps: Int }
         var perSlot: [String: [Point]] = [:]
         var lifts: [String: (id: String, name: String)] = [:]
-        for session in sessions where session.status == .completed {
+        // Rough days were light on purpose; never a strength reading.
+        for session in sessions where session.status == .completed && !session.isReadinessAdjusted {
             for log in session.exerciseLogs {
                 let best = log.sets
                     .filter { $0.setType == .working && $0.completedAt != nil && $0.weightKg > 0 && $0.reps > 0 }

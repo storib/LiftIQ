@@ -55,7 +55,8 @@ struct ReadinessCheckIn: Codable, Hashable {
 
 /// Deterministic "how ready are you" adjustment. Conservative by design:
 /// it only ever takes work away (sets, optional and isolation exercises,
-/// load) and never touches the first exercise of the day. A session
+/// load). The first exercise is never removed, though it loses a set and
+/// runs at the easy-day load like everything else. A session
 /// adjusted here still counts for streaks, blocks and PRs, but
 /// `SlotHistory` skips it as progression input, so an easy day can't read
 /// as a stall or drag the next suggestion down.
@@ -141,7 +142,8 @@ enum Readiness {
     /// the lighter of the suggestion and last session's top weight (a stall
     /// back-off or a new rep range is already re-derived for today and kept).
     /// A rough day takes ~10% off that, rounded down to the lifter's plate
-    /// step. Bodyweight and timed holds are left alone; one set fewer
+    /// step, except after a stall: the back-off is already ~10% light, and
+    /// stacking another 10% (~19%) is too light to learn anything from. Bodyweight and timed holds are left alone; one set fewer
     /// covers them.
     static func adjusted(
         _ suggestion: ProgressionSuggestion,
@@ -163,7 +165,7 @@ enum Readiness {
             break
         }
         var weight = anchor
-        if level >= .rough {
+        if level >= .rough, !suggestion.isStalled {
             let step = increments.increment(for: exercise)
             let lighter = anchor * roughLoadFactor
             let rounded = step > 0 ? (lighter / step).rounded(.down) * step : lighter
