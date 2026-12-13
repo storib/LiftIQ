@@ -146,7 +146,7 @@ struct ProgressDashboardView: View {
 
             let prs = Array(dependencies.progressService.recentPRs.prefix(5))
             if prs.isEmpty {
-                Text("No personal records yet. Start lifting!")
+                Text("No personal records yet. They'll show up here.")
                     .hexStyle(.body)
                     .foregroundStyle(Color.liftTextMuted)
                     .padding(.vertical, LiftLayout.space12)
@@ -225,7 +225,9 @@ struct ProgressDashboardView: View {
                         label: "Strength",
                         value: overview.strengthChangePercent.map { "\($0 >= 0 ? "+" : "")\($0.formatted(decimals: 1))%" } ?? "—",
                         detail: baselineDetail(overview),
-                        valueColor: (overview.strengthChangePercent ?? 0) > 0 ? Color.accentColor : Color.liftText
+                        // Colour is a verdict: accent only when the trend fit is
+                        // confident, never for a delta inside the noise.
+                        valueColor: overview.trend?.verdict == .progressing ? Color.accentColor : Color.liftText
                     )
                     statTile(
                         label: "Days / week",

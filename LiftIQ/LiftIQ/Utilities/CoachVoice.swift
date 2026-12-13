@@ -20,13 +20,16 @@ enum CoachVoice {
 
     // MARK: Moments
 
-    /// Weight goes up today. `previous` is what earned it, e.g. "3 × 10 at 135".
+    /// Weight goes up today. `previous` is what earned it, mid-sentence,
+    /// e.g. "135 lb × 12, 11, 10" or "the top of the range at 135 lb".
+    /// No size jokes: "heavier groceries" reads fine on a 5 lb bench bump
+    /// and silly on a 315 lb deadlift.
     static func weightUp(exercise: String, earnedWith previous: String, newWeight: String, seed: String) -> String {
         pick([
-            "\(exercise) earned a bump. \(previous) last time, so today it's **\(newWeight)**. You've carried heavier groceries.",
-            "\(previous) last time. That's the top of the range, so \(exercise) goes to **\(newWeight)** today.",
+            "\(exercise) earned a bump. You hit \(previous) last time, so today it's **\(newWeight)**.",
+            "You hit \(previous) last time, so \(exercise) goes to **\(newWeight)** today.",
             "\(exercise) moves up to **\(newWeight)**. You did \(previous) last time. The plates noticed.",
-            "Up to **\(newWeight)** on \(exercise). \(previous) last session says you're ready.",
+            "Up to **\(newWeight)** on \(exercise). You did \(previous) last session. You're ready.",
         ], seed: seed)
     }
 
@@ -35,7 +38,7 @@ enum CoachVoice {
         pick([
             "Last time \(lastTime). Same weight. Go hunting for the **\(targetReps)s**.",
             "Last time \(lastTime). Same weight today. Chase **\(targetReps)** on the first set.",
-            "\(lastTime) last time. Weight stays. **\(targetReps)** clean reps moves it up.",
+            "\(lastTime) last time. Weight stays. **\(targetReps)** on your first set, with the rest in range, moves it up.",
         ], seed: seed)
     }
 
@@ -58,10 +61,19 @@ enum CoachVoice {
     /// Feedback after a working set. `logged` e.g. "140 lb × 10".
     static func afterSet(_ result: SetResult, logged: String, seed: String) -> String {
         switch result {
-        case .aboveRange, .topOfRange:
+        // Per-set lines talk about this set only. What happens next session
+        // depends on every top set (and stalls, and the recent-best floor),
+        // so only the suggestion itself may promise it.
+        case .aboveRange:
+            return pick([
+                "**\(logged)**. Above the range. That weight looks too easy.",
+                "**\(logged)**. Past the top of the range. The weight is on the light side.",
+                "**\(logged)**. Over the range. Noted for next time.",
+            ], seed: seed)
+        case .topOfRange:
             return pick([
                 "**\(logged)**. Top of the range. The bar never stood a chance.",
-                "**\(logged)**. Top of the range. That's how weight goes up.",
+                "**\(logged)**. Top of the range. Noted for next time.",
                 "**\(logged)**. Maxed the range. Noted for next time.",
             ], seed: seed)
         case .inRange:
@@ -72,9 +84,9 @@ enum CoachVoice {
             ], seed: seed)
         case .belowRange:
             return pick([
-                "**\(logged)**. Heavy day. This weight holds next time, and that is fine.",
-                "**\(logged)**. Short of the range. We hold here and try again.",
-                "**\(logged)**. Under target. That's information, not a verdict.",
+                "**\(logged)**. Heavy day. That happens, and it's fine.",
+                "**\(logged)**. Short of the range. That's information, not a verdict.",
+                "**\(logged)**. Under target. Shake it out and go again.",
             ], seed: seed)
         }
     }

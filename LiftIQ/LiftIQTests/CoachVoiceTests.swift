@@ -9,9 +9,10 @@ final class CoachVoiceTests: XCTestCase {
 
     private func allLines(seed: String) -> [String] {
         [
-            CoachVoice.weightUp(exercise: "Bench", earnedWith: "3 × 10 at 135", newWeight: "140 lb", seed: seed),
+            CoachVoice.weightUp(exercise: "Bench", earnedWith: "135 lb × 12, 11, 10", newWeight: "140 lb", seed: seed),
             CoachVoice.beforeExercise(lastTime: "45 × 9, 8, 8", targetReps: 10, seed: seed),
             CoachVoice.firstTime(targetReps: "8-10", seed: seed),
+            CoachVoice.afterSet(.aboveRange, logged: "140 lb × 15", seed: seed),
             CoachVoice.afterSet(.topOfRange, logged: "140 lb × 10", seed: seed),
             CoachVoice.afterSet(.inRange, logged: "140 lb × 9", seed: seed),
             CoachVoice.afterSet(.belowRange, logged: "140 lb × 6", seed: seed),
@@ -40,6 +41,9 @@ final class CoachVoiceTests: XCTestCase {
                     .split(whereSeparator: { ".?".contains($0) })
                     .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 XCTAssertLessThanOrEqual(sentences.count, 4, line)
+                // CoachText alternates accent on "**": an odd count would
+                // leave the rest of the line accent-bold.
+                XCTAssertEqual(line.components(separatedBy: "**").count % 2, 1, "unbalanced ** in \"\(line)\"")
             }
         }
     }
@@ -57,5 +61,17 @@ final class CoachVoiceTests: XCTestCase {
         XCTAssertFalse(bare.hasPrefix(" "))
         XCTAssertFalse(bare.contains("  "))
         XCTAssertFalse(bare.contains("Tuesday"))
+    }
+
+    func testPerSetLinesNeverPromiseNextSession() {
+        // Only the progression suggestion knows next session's weight.
+        for seed in (0..<64).map({ "s\($0)" }) {
+            for result in [CoachVoice.SetResult.aboveRange, .topOfRange, .inRange, .belowRange] {
+                let line = CoachVoice.afterSet(result, logged: "140 lb × 8", seed: seed)
+                for phrase in ["holds next time", "hold here", "goes up", "weight goes up"] {
+                    XCTAssertFalse(line.contains(phrase), line)
+                }
+            }
+        }
     }
 }
