@@ -90,6 +90,37 @@ final class WorkoutCelebrationTests: XCTestCase {
         )
     }
 
+    func testOneSkippedSetInTenStillCountsAsFinished() {
+        let done = (0..<19).map { set("s\($0)", done: true) }
+        let s = session([log("bench", done + [set("last", done: false)])])
+        let c = WorkoutCelebration.make(session: s, suggestions: [:], plan: nil)
+        XCTAssertTrue(c.isFullFinish, "one skipped set of 20 is still a finished workout")
+        XCTAssertFalse(WorkoutCelebration.isFullFinish(done: 17, planned: 20))
+        XCTAssertFalse(WorkoutCelebration.isFullFinish(done: 0, planned: 1))
+    }
+
+    func testReturnToRecentBestIsNotEarned() {
+        // Light week at 40, the recent-best floor suggests 60 again: an
+        // "increase" of 20 kg is a return, not progress.
+        let back = ProgressionSuggestion(
+            exerciseId: "bench", suggestedWeight: 60, suggestedRepsMin: 8, suggestedRepsMax: 12,
+            reason: .increase(previousTopKg: 40)
+        )
+        let s = session([log("bench", [set("a", kg: 60, done: true)])])
+        let c = WorkoutCelebration.make(session: s, suggestions: ["bench": back], plan: nil)
+        XCTAssertTrue(c.earned.isEmpty)
+    }
+
+    func testSuggestionsAreReadPerPlanSlot() {
+        var slotted = log("bench", name: "Bench Press", [set("a", kg: 62.5, done: true)])
+        slotted.plannedExerciseId = "slot-heavy"
+        let s = session([slotted])
+        let bySlot = WorkoutCelebration.make(session: s, suggestions: ["slot-heavy": increase("bench", to: 62.5)], plan: nil)
+        XCTAssertEqual(bySlot.earned.map(\.exerciseId), ["bench"])
+        let byExercise = WorkoutCelebration.make(session: s, suggestions: ["bench": increase("bench", to: 62.5)], plan: nil)
+        XCTAssertTrue(byExercise.earned.isEmpty, "a slotted log is never matched by exercise id")
+    }
+
     func testBodyweightSetsCountByCompletionStamp() {
         // Pull-ups finish at weight 0; completedAt is what marks them done.
         var pullUp = set("a", kg: 0, reps: 8, done: true)

@@ -4,9 +4,10 @@ import Foundation
 /// spec, "Workout complete"). Pure: built from the saved session, today's
 /// progression suggestions and the plan, so it is testable without a view.
 ///
-/// Full finish = every planned working set was completed. Anything less
-/// (Finish tapped early) gets the calmer version: WORKOUT LOGGED, "Called
-/// it early.", no Earned today section.
+/// Full finish = the working sets were done, allowing one skipped set in
+/// ten (a lifter who drops the last set of a 20-set day still finished).
+/// Anything less (Finish tapped early) gets the calmer version: WORKOUT
+/// LOGGED, "Called it early.", no Earned today section.
 struct WorkoutCelebration: Equatable {
 
     /// A lift that went up today: the plan suggested an increase and the
@@ -30,20 +31,36 @@ struct WorkoutCelebration: Equatable {
 
     // MARK: - Building
 
+    /// `suggestions` is keyed per plan slot (`slotKey(for:)`, the execution
+    /// VM's `historyKey`). `incrementKg` is the lifter's step for a log's
+    /// equipment: only a one-step increase is "earned".
     static func make(
         session: WorkoutSession,
         suggestions: [String: ProgressionSuggestion],
-        plan: WorkoutPlan?
+        plan: WorkoutPlan?,
+        incrementKg: (ExerciseLog) -> Double = { _ in Constants.barbellIncrement }
     ) -> WorkoutCelebration {
         let working = session.exerciseLogs.flatMap { $0.sets.filter(isWorkingSet) }
         let done = working.filter(isCompleted).count
         return WorkoutCelebration(
-            isFullFinish: !working.isEmpty && done == working.count,
+            isFullFinish: isFullFinish(done: done, planned: working.count),
             workingSetsDone: done,
             workingSetsPlanned: working.count,
-            earned: earnedIncreases(session: session, suggestions: suggestions),
+            earned: earnedIncreases(session: session, suggestions: suggestions, incrementKg: incrementKg),
             nextWorkoutName: nextWorkoutName(after: session, in: plan)
         )
+    }
+
+    /// Done, give or take one skipped working set in ten.
+    static func isFullFinish(done: Int, planned: Int) -> Bool {
+        guard planned > 0, done > 0 else { return false }
+        return planned - done <= planned / 10
+    }
+
+    /// What suggestions are keyed by: the log's plan slot, else its exercise
+    /// (`SlotHistory.Slot.key`).
+    static func slotKey(for log: ExerciseLog) -> String {
+        log.plannedExerciseId ?? log.exerciseId
     }
 
     /// Warm-ups never count; drop and failure sets are working work.
@@ -57,19 +74,23 @@ struct WorkoutCelebration: Equatable {
         set.completedAt != nil || (set.weightKg > 0 && set.reps > 0)
     }
 
-    /// Lifts whose suggestion today was an increase and whose heaviest
-    /// completed working set reached it. A suggestion the lifter didn't take
-    /// is not claimed. One entry per exercise, in session order.
+    /// Lifts whose suggestion today was a one-step increase and whose
+    /// heaviest completed working set reached it. A suggestion the lifter
+    /// didn't take is not claimed, and neither is a bigger jump: that is the
+    /// recent-best floor returning a light week to the usual weight. One
+    /// entry per exercise, in session order.
     static func earnedIncreases(
         session: WorkoutSession,
-        suggestions: [String: ProgressionSuggestion]
+        suggestions: [String: ProgressionSuggestion],
+        incrementKg: (ExerciseLog) -> Double = { _ in Constants.barbellIncrement }
     ) -> [EarnedIncrease] {
         var seen = Set<String>()
         var result: [EarnedIncrease] = []
         for log in session.exerciseLogs where !seen.contains(log.exerciseId) {
-            guard let suggestion = suggestions[log.exerciseId],
-                  case .increase = suggestion.reason,
-                  suggestion.suggestedWeight > 0 else { continue }
+            guard let suggestion = suggestions[slotKey(for: log)],
+                  case .increase(let previousTopKg) = suggestion.reason,
+                  suggestion.suggestedWeight > 0,
+                  suggestion.suggestedWeight - previousTopKg <= incrementKg(log) + 0.001 else { continue }
             let top = log.sets
                 .filter { isWorkingSet($0) && isCompleted($0) && $0.reps > 0 }
                 .map(\.weightKg)

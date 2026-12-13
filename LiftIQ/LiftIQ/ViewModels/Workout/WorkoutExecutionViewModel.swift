@@ -1719,7 +1719,10 @@ final class WorkoutExecutionViewModel: Identifiable {
         WorkoutCelebration.make(
             session: session,
             suggestions: progressionSuggestions,
-            plan: planForAIModification
+            plan: planForAIModification,
+            incrementKg: { [weightIncrements, exerciseDetails] log in
+                weightIncrements.increment(for: exerciseDetails[log.exerciseId])
+            }
         )
     }
 
