@@ -82,7 +82,7 @@ struct PostWorkoutCoaching: Equatable {
     var isEmpty: Bool { nextTime.isEmpty && !todayNotCounted && nextSession == nil }
 
     /// The one line shown in place of Next time when `todayNotCounted`.
-    static let notCountedLine = "Easy day. It doesn't count against you: next time runs as planned."
+    static let notCountedLine = "Easy days are part of it. This one doesn't count against you, and next time runs as planned."
 
     // MARK: - Building
 
@@ -245,30 +245,31 @@ extension PostWorkoutCoaching.NextTimeLift {
 
         switch s.reason {
         case .increase:
-            if isDeload { return "Earned an increase. Deload week first, then it goes up." }
+            if isDeload { return "You earned an increase. Deload week first, then it goes up." }
             return isOneStepIncrease
-                ? "Top of the range. It goes up next time."
-                : "Back up to your recent best next time."
-        case .holdNearTarget(let previousTopKg, _, _):
-            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
-            return "Same weight. \(s.suggestedRepsMax) on your first set moves it up."
+                ? "Top of the range, nice work. It goes up next time."
+                : "Back up to your recent best next time. You've done it before."
+        case .holdNearTarget(let previousTopKg, _, let repsToGo):
+            if backToBest(previousTopKg) { return "Back up to your recent best next time. You've done it before." }
+            if repsToGo <= 2 { return "Close. Same weight, and \(s.suggestedRepsMax) on your first set moves it up." }
+            return "Same weight next time. \(s.suggestedRepsMax) on your first set moves it up."
         case .holdRebuilding(let previousTopKg, _, _):
-            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
-            return "New weight, still settling in. \(s.suggestedRepsMax) on your first set moves it up."
+            if backToBest(previousTopKg) { return "Back up to your recent best next time. You've done it before." }
+            return "New weight, and you're settling in. \(s.suggestedRepsMax) on your first set moves it up."
         case .holdFloorMissed(let previousTopKg, _, let bestReps):
-            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
+            if backToBest(previousTopKg) { return "Back up to your recent best next time. You've done it before." }
             if bestReps >= s.suggestedRepsMax {
-                return "Same weight. Keep every set at \(s.suggestedRepsMin) or more and it goes up."
+                return "So close. Keep every set at \(s.suggestedRepsMin) or more and it goes up."
             }
-            return "Same weight. \(s.suggestedRepsMax) on your first set, every set at \(s.suggestedRepsMin) or more."
+            return "Same weight next time. \(s.suggestedRepsMax) on your first set, every set at \(s.suggestedRepsMin) or more."
         case .stall(let stuckKg, let sessions):
-            return "\(sessions) sessions at \(weight(stuckKg)). Lighter next time, then build back up."
+            return "\(sessions) tough sessions at \(weight(stuckKg)). A little lighter next time, then you build back up."
         case .bodyweight(let bestReps):
             return bestReps >= s.suggestedRepsMax
-                ? "Top of the range at \(bestReps). Add a rep next time."
-                : "Best set \(bestReps). Chase \(s.suggestedRepsMax) next time."
+                ? "Top of the range at \(bestReps), well done. Add a rep next time."
+                : "Best set was \(bestReps). Chase \(s.suggestedRepsMax) next time."
         case .hold(let bestSeconds, let targetSeconds):
-            return "Held \(Formatters.holdString(from: bestSeconds)). Go for \(Formatters.holdString(from: targetSeconds)) next time."
+            return "Held \(Formatters.holdString(from: bestSeconds)), solid. Go for \(Formatters.holdString(from: targetSeconds)) next time."
         case .easyDay:
             // Set on today's suggestions only, never by the service; here
             // for completeness.
@@ -278,7 +279,7 @@ extension PostWorkoutCoaching.NextTimeLift {
             // this is here for completeness.
             return "Same weight. Own it again, then it moves up."
         case .newRepRange(let previousTopKg, let previousReps):
-            return "\(previousReps) reps at \(weight(previousTopKg)) is off the range, so the weight resets."
+            return "\(previousReps) reps at \(weight(previousTopKg)) is off the range, so the weight resets to fit."
         }
     }
 }

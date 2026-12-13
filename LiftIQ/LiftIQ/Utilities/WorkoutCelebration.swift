@@ -130,7 +130,7 @@ struct WorkoutCelebration: Equatable {
     /// it has loaded.
     func coachLine(prs: [PersonalRecord], unit: UnitSystem, seed: String, nextUpIncreases: Int = 0) -> String {
         guard isFullFinish else {
-            guard workingSetsDone > 0 else { return "Logged. The next one's still on." }
+            guard workingSetsDone > 0 else { return "Logged. Rest up, the next one's still on." }
             return CoachVoice.finishedEarly(setsDone: workingSetsDone, seed: seed)
         }
         return CoachVoice.workoutComplete(

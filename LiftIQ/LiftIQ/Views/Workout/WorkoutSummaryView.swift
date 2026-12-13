@@ -182,7 +182,7 @@ struct WorkoutSummaryView: View {
 
     private var coachBlock: some View {
         CoachBlock(
-            headline: celebration.isFullFinish ? "That's the work." : "Still counts.",
+            headline: celebration.isFullFinish ? "Good work today." : "Still counts.",
             message: celebration.coachLine(
                 prs: sessionPRs, unit: unitSystem, seed: session.id,
                 nextUpIncreases: nextUpIncreases

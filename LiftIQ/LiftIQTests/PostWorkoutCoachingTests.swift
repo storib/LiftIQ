@@ -97,11 +97,11 @@ final class PostWorkoutCoachingTests: XCTestCase {
         let bench = c.nextTime[0]
         XCTAssertEqual(bench.target, .weight(kg: 62.5, isUp: true))
         XCTAssertTrue(bench.isOneStepIncrease)
-        XCTAssertEqual(bench.detail(unit: .metric), "Top of the range. It goes up next time.")
+        XCTAssertEqual(bench.detail(unit: .metric), "Top of the range, nice work. It goes up next time.")
 
         let row = c.nextTime[1]
         XCTAssertEqual(row.target, .weight(kg: 50, isUp: false), "short of the ceiling holds")
-        XCTAssertEqual(row.detail(unit: .metric), "Same weight. 10 on your first set moves it up.")
+        XCTAssertEqual(row.detail(unit: .metric), "Close. Same weight, and 10 on your first set moves it up.")
     }
 
     func testSkippedAndSwappedLiftsSayNothing() throws {
@@ -133,7 +133,7 @@ final class PostWorkoutCoachingTests: XCTestCase {
         let bench = try XCTUnwrap(coaching(today: today, history: history)?.nextTime.first)
         guard case .stall = bench.suggestion.reason else { return XCTFail("expected a stall, got \(bench.suggestion.reason)") }
         XCTAssertEqual(bench.target, .weight(kg: 90, isUp: false))
-        XCTAssertTrue(bench.detail(unit: .metric).hasPrefix("3 sessions at 100 kg"))
+        XCTAssertTrue(bench.detail(unit: .metric).hasPrefix("3 tough sessions at 100 kg"))
     }
 
     func testAnEasyDayGradesNothingAndSaysSo() throws {
@@ -264,8 +264,8 @@ final class PostWorkoutCoachingTests: XCTestCase {
 
     func testCoachLineCountsNextDayIncreases() {
         XCTAssertEqual(CoachVoice.nextUp(day: "Lower", increases: 0, seed: "s"), "Lower is next")
-        XCTAssertTrue(CoachVoice.nextUp(day: "Lower", increases: 1, seed: "s").contains("one lift goes up"))
-        XCTAssertTrue(CoachVoice.nextUp(day: "Lower", increases: 3, seed: "s").contains("**3** lifts go up"))
+        XCTAssertTrue(CoachVoice.nextUp(day: "Lower", increases: 1, seed: "s").contains("one lift"))
+        XCTAssertTrue(CoachVoice.nextUp(day: "Lower", increases: 3, seed: "s").contains("**3** lifts"))
     }
 
     // MARK: - View model

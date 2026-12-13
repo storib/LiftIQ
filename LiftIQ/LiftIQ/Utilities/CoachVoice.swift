@@ -137,7 +137,11 @@ enum CoachVoice {
 
     /// Sign-off after a full workout. `nextSession` e.g. "Lower Body A is Tuesday".
     static func workoutComplete(highlight: String?, nextSession: String?, seed: String) -> String {
-        let close = pick(["Go eat something.", "Hydrate. Eat. Sleep.", "Go recover like you mean it."], seed: seed + "close")
+        let close = pick([
+            "Good work today, now go eat something.",
+            "That was honest work, so rest up and eat well.",
+            "You showed up and did the work, which is the whole trick.",
+        ], seed: seed + "close")
         return [highlight, close, nextSession.map { "\($0)." }]
             .compactMap { $0 }
             .joined(separator: " ")
@@ -152,13 +156,13 @@ enum CoachVoice {
             return "\(day) is next"
         case 1:
             return pick([
-                "\(day) is next, and one lift goes up",
-                "\(day) is next. One lift goes up there",
+                "\(day) is next, and one lift is ready to go up",
+                "\(day) is next, with one lift ready to move up",
             ], seed: seed + "next")
         default:
             return pick([
-                "\(day) is next, and **\(increases)** lifts go up",
-                "\(day) is next. **\(increases)** lifts go up there, so sleep like it matters",
+                "\(day) is next, and **\(increases)** lifts are ready to go up",
+                "\(day) is next, with **\(increases)** lifts ready to move up",
             ], seed: seed + "next")
         }
     }
@@ -166,9 +170,9 @@ enum CoachVoice {
     static func finishedEarly(setsDone: Int, seed: String) -> String {
         let sets = setsDone == 1 ? "1 set is 1 more" : "\(setsDone) sets is \(setsDone) more"
         return pick([
-            "\(sets) than the couch got. Some days are like that.",
-            "\(sets) than zero. Showing up counts.",
-            "Short one today. \(sets) than nothing, and the next one's still on.",
+            "\(sets) than the couch got. Some days are like that, and that's fine.",
+            "\(sets) than zero. Showing up counts, and you showed up.",
+            "Short one today. \(sets) than nothing, and I'll take it.",
         ], seed: seed)
     }
 
