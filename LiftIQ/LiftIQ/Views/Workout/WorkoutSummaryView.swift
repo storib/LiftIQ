@@ -1,13 +1,24 @@
 import SwiftUI
 
+/// The workout-complete celebration (Hexbar spec, "Workout complete"),
+/// followed by the recap: records, milestones, the per-exercise breakdown,
+/// "How hard was it?", notes and Done.
+///
+/// A full finish (every working set done) gets WORKOUT COMPLETE, a
+/// per-workout headline, Earned today and a success haptic. Finishing early
+/// gets the calmer version: WORKOUT LOGGED, "Called it early.", fewer and
+/// dimmer embers. `WorkoutCelebration` decides which.
 struct WorkoutSummaryView: View {
     let session: WorkoutSession
     let sessionPRs: [PersonalRecord]
-    /// Arrives asynchronously after the sheet is up; the card animates in.
+    /// Arrives asynchronously after the cover is up; the section animates in.
     var milestones: [Milestone] = []
+    let celebration: WorkoutCelebration
     let unitSystem: UnitSystem
     let onSaveMoodAndNotes: (Int?, String?) -> Void
     let onDismiss: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var notes: String = ""
 
@@ -16,100 +27,171 @@ struct WorkoutSummaryView: View {
     @State private var moodSliderValue: Double = 3
     @State private var hasRatedMood = false
 
-    @State private var heroVisible = false
+    /// Drives the staggered fade-up of the celebration's parts.
+    @State private var revealed = false
 
     private var selectedMood: Int? {
         hasRatedMood ? Int(moodSliderValue.rounded()) : nil
     }
 
     var body: some View {
-        NavigationStack {
+        ZStack {
+            Color.liftBackground.ignoresSafeArea()
+
+            EmberField(isCalm: !celebration.isFullFinish)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
             ScrollView {
-                VStack(spacing: 28) {
-                    heroHeader
+                VStack(alignment: .leading, spacing: LiftLayout.sectionGap) {
+                    header
+                        .modifier(FadeUp(step: 0, visible: revealed, reduceMotion: reduceMotion))
 
-                    if !milestones.isEmpty {
-                        milestoneCard
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    statsRow
+                        .modifier(FadeUp(step: 1, visible: revealed, reduceMotion: reduceMotion))
+
+                    if celebration.isFullFinish && !celebration.earned.isEmpty {
+                        earnedSection
+                            .modifier(FadeUp(step: 2, visible: revealed, reduceMotion: reduceMotion))
                     }
 
-                    statsGrid
+                    coachBlock
+                        .modifier(FadeUp(step: 3, visible: revealed, reduceMotion: reduceMotion))
 
-                    if !sessionPRs.isEmpty {
-                        newRecordsCard
+                    Group {
+                        if !milestones.isEmpty {
+                            milestoneSection
+                                .transition(.opacity)
+                        }
+
+                        if !sessionPRs.isEmpty {
+                            recordsSection
+                        }
+
+                        exerciseBreakdown
+
+                        moodSection
+
+                        notesSection
+
+                        doneButton
                     }
-
-                    exerciseBreakdown
-
-                    moodCard
-
-                    notesCard
-
-                    doneButton
+                    .modifier(FadeUp(step: 4, visible: revealed, reduceMotion: reduceMotion))
                 }
+                .padding(.horizontal, LiftLayout.workoutMargin)
+                .padding(.top, LiftLayout.space40)
+                .padding(.bottom, LiftLayout.space24)
             }
-            .background(Color.liftBackground)
-            .navigationBarTitleDisplayMode(.inline)
-            .interactiveDismissDisabled()
-            .animation(.spring(response: 0.45, dampingFraction: 0.75), value: milestones)
-            .onChange(of: milestones) { _, new in
-                if !new.isEmpty { Haptics.success() }
-            }
-            .onAppear {
-                if !milestones.isEmpty { Haptics.success() }
+            .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .interactiveDismissDisabled()
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.35), value: milestones)
+        .onChange(of: milestones) { _, new in
+            if !new.isEmpty { Haptics.success() }
+        }
+        .task {
+            revealed = true
+            if celebration.isFullFinish {
+                Haptics.success()
+                // The headline lands 0.2 s later in the stagger.
+                try? await Task.sleep(for: .milliseconds(250))
+                Haptics.heavy()
+            } else if !milestones.isEmpty {
+                Haptics.success()
             }
         }
     }
 
-    // MARK: - Milestones
+    // MARK: - Header
 
-    private var milestoneCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "medal.fill")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.liftPR)
-                Text("Milestone")
-                    .font(.hexDisplay(22, relativeTo: .headline))
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.liftPR)
-                Spacer()
-            }
-            ForEach(milestones) { milestone in
-                HStack(spacing: 12) {
-                    Image(systemName: milestoneIcon(milestone))
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Color.liftPR)
-                        .frame(width: 34, height: 34)
-                        .background(Color.liftPR.opacity(0.14))
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(milestone.title)
-                            .font(.subheadline.weight(.semibold))
-                        Text(milestone.subtitle)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
+    private var header: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel(celebration.label, isLive: celebration.isFullFinish)
+            Text(celebration.headline(workoutName: session.workoutName, seed: session.id))
+                .hexStyle(.displayXL)
+                .foregroundStyle(Color.liftText)
+                .lineLimit(3)
+                .minimumScaleFactor(0.5)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Stats
+
+    private var statsRow: some View {
+        HStack(alignment: .top, spacing: LiftLayout.space16) {
+            CelebrationStat(
+                value: "\(max(1, session.durationSeconds / 60))",
+                caption: "Minutes"
+            )
+            CelebrationStat(
+                value: "\(celebration.workingSetsDone)",
+                caption: celebration.workingSetsDone == 1 ? "Set" : "Sets"
+            )
+            CelebrationStat(
+                value: Int(UnitConversionService.convertWeight(session.totalVolumeKg, to: unitSystem).rounded()).formatted(),
+                caption: "\(UnitConversionService.weightLabel(for: unitSystem)) moved"
+            )
+        }
+    }
+
+    // MARK: - Earned today
+
+    private var earnedSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel("Earned today")
+                .padding(.bottom, LiftLayout.space4)
+            ForEach(celebration.earned) { lift in
+                HexListRow(
+                    title: lift.exerciseName,
+                    showsHairline: lift.id != celebration.earned.last?.id
+                ) {
+                    HStack(spacing: LiftLayout.space4) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(.footnote, weight: .bold))
+                        Text(lift.weightKg.asWeight(unit: unitSystem))
+                            .hexStyle(.numeralM)
                     }
-                    Spacer()
+                    .foregroundStyle(Color.accentColor)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(lift.exerciseName), up to \(lift.weightKg.asWeight(unit: unitSystem))")
             }
         }
-        .padding(16)
-        .background(
-            LinearGradient(
-                colors: [Color.liftPR.opacity(0.14), Color.liftPR.opacity(0.05)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
+    }
+
+    // MARK: - Coach
+
+    private var coachBlock: some View {
+        CoachBlock(
+            headline: celebration.isFullFinish ? "That's the work." : "Still counts.",
+            message: celebration.coachLine(prs: sessionPRs, unit: unitSystem, seed: session.id)
         )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.liftPR.opacity(0.25), lineWidth: 1)
-        )
-        .padding(.horizontal)
-        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Milestones
+
+    private var milestoneSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel(milestones.count == 1 ? "Milestone" : "Milestones", isLive: true)
+                .padding(.bottom, LiftLayout.space4)
+            ForEach(milestones) { milestone in
+                HexListRow(
+                    title: milestone.title,
+                    detail: milestone.subtitle,
+                    showsHairline: milestone.id != milestones.last?.id
+                ) {
+                    Image(systemName: milestoneIcon(milestone))
+                        .font(.title3)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     private func milestoneIcon(_ milestone: Milestone) -> String {
@@ -119,236 +201,109 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    // MARK: - Hero
+    // MARK: - Records
 
-    private var heroHeader: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.accentColor, Color.accentColor.opacity(0.65)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 96, height: 96)
-                    .shadow(color: Color.accentColor.opacity(0.35), radius: 16, y: 8)
-
-                Image(systemName: "trophy.fill")
-                    .font(.system(size: 42, weight: .medium))
-                    .foregroundStyle(.white)
-                    .symbolRenderingMode(.hierarchical)
-            }
-            .scaleEffect(heroVisible ? 1 : 0.4)
-            .opacity(heroVisible ? 1 : 0)
-            .accessibilityHidden(true)
-
-            VStack(spacing: 4) {
-                Text("Workout Complete")
-                    .hexStyle(.displayM)
-
-                Text(session.workoutName)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
-            .opacity(heroVisible ? 1 : 0)
-            .offset(y: heroVisible ? 0 : 8)
-        }
-        .padding(.top, 28)
-        .onAppear {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.65).delay(0.1)) {
-                heroVisible = true
-            }
-        }
-    }
-
-    // MARK: - Stats
-
-    private var statsGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            SummaryStatCard(
-                title: "Duration",
-                value: Formatters.durationString(from: session.durationSeconds),
-                icon: "clock.fill"
-            )
-            SummaryStatCard(
-                title: "Volume",
-                value: session.totalVolumeKg.asWeight(unit: unitSystem),
-                icon: "scalemass.fill"
-            )
-            SummaryStatCard(
-                title: session.exerciseLogs.count == 1 ? "Exercise" : "Exercises",
-                value: "\(session.exerciseLogs.count)",
-                icon: "dumbbell.fill"
-            )
-            SummaryStatCard(
-                title: completedSetsCount == 1 ? "Set" : "Sets",
-                value: "\(completedSetsCount)",
-                icon: "checkmark.circle.fill"
-            )
-        }
-        .padding(.horizontal)
-    }
-
-    // MARK: - New Records
-
-    private var newRecordsCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.liftPR)
-                Text(sessionPRs.count == 1 ? "New Record" : "New Records")
-                    .font(.hexDisplay(22, relativeTo: .headline))
-                    .textCase(.uppercase)
-                    .foregroundStyle(Color.liftPR)
-                Spacer()
-            }
-
+    private var recordsSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel(sessionPRs.count == 1 ? "New record" : "New records")
+                .padding(.bottom, LiftLayout.space4)
             ForEach(sessionPRs) { pr in
-                HStack(spacing: 12) {
+                HexListRow(
+                    title: pr.exerciseName,
+                    detail: prDescription(pr),
+                    showsHairline: pr.id != sessionPRs.last?.id
+                ) {
                     Image(systemName: "trophy.fill")
-                        .font(.title3)
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(Color.liftPR)
-                        .frame(width: 34, height: 34)
-                        .background(Color.liftPR.opacity(0.14))
-                        .clipShape(RoundedRectangle(cornerRadius: 9))
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pr.exerciseName)
-                            .font(.subheadline.weight(.semibold))
-                        Text(prDescription(pr))
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                        .font(.subheadline)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
-        .padding(16)
-        .background(
-            LinearGradient(
-                colors: [Color.liftPR.opacity(0.14), Color.liftPR.opacity(0.05)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(Color.liftPR.opacity(0.25), lineWidth: 1)
-        )
-        .padding(.horizontal)
     }
 
     // MARK: - Exercise Breakdown
 
     private var exerciseBreakdown: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Exercise Breakdown")
-                .font(.headline)
-                .padding(.horizontal)
-
-            VStack(spacing: 0) {
-                // Logged work, not logged weight: bodyweight sets and timed
-                // holds belong in the breakdown too.
-                let logsWithSets = session.exerciseLogs.filter { log in
-                    log.sets.contains { $0.setType == .working && $0.hasLoggedWork }
-                }
-                ForEach(logsWithSets) { log in
+        // Logged work, not logged weight: bodyweight sets and timed holds
+        // belong in the breakdown too.
+        let logsWithSets = session.exerciseLogs.filter { log in
+            log.sets.contains { $0.setType == .working && $0.hasLoggedWork }
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            if !logsWithSets.isEmpty {
+                SectionLabel("The work")
+                    .padding(.bottom, LiftLayout.space4)
+                ForEach(Array(logsWithSets.enumerated()), id: \.element.id) { index, log in
                     let workingSets = log.sets.filter { $0.setType == .working && $0.hasLoggedWork }
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(log.exerciseName)
-                                .font(.subheadline.weight(.medium))
-                            if let best = bestSetLine(workingSets) {
-                                Text(best)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
+                    HexListRow(
+                        number: "\(index + 1)",
+                        title: log.exerciseName,
+                        detail: bestSetLine(workingSets),
+                        showsHairline: log.id != logsWithSets.last?.id
+                    ) {
                         Text(workingSets.count == 1 ? "1 set" : "\(workingSets.count) sets")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 9)
-                            .padding(.vertical, 4)
-                            .background(Color(.tertiarySystemFill))
-                            .clipShape(Capsule())
+                            .hexStyle(.secondary)
+                            .foregroundStyle(Color.liftTextMuted)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-
-                    if log.id != logsWithSets.last?.id {
-                        Divider()
-                            .padding(.leading, 16)
-                    }
+                    .accessibilityElement(children: .combine)
                 }
             }
-            .background(Color.liftCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .padding(.horizontal)
         }
     }
 
     // MARK: - Mood
 
-    private var moodCard: some View {
-        VStack(spacing: 16) {
-            Text("How hard was it?")
-                .font(.headline)
+    private var moodSection: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space12) {
+            SectionLabel("How hard was it?")
 
-            VStack(spacing: 6) {
-                Image(systemName: moodSymbol)
-                    .font(.system(size: 44))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(hasRatedMood ? moodTint : Color.secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .animation(.spring(response: 0.3, dampingFraction: 0.7), value: displayedMood)
-
+            HStack(alignment: .firstTextBaseline) {
                 Text(hasRatedMood ? moodLabel(displayedMood) : "Slide to rate")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(hasRatedMood ? moodTint : Color.secondary)
+                    .hexStyle(.displayM)
+                    .foregroundStyle(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+                    .contentTransition(.opacity)
+                    .animation(.easeOut(duration: 0.2), value: displayedMood)
+                Spacer()
+                Image(systemName: moodSymbol)
+                    .font(.title2)
+                    .foregroundStyle(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(.easeOut(duration: 0.2), value: displayedMood)
             }
             .accessibilityHidden(true)
 
-            VStack(spacing: 6) {
-                Slider(
-                    value: $moodSliderValue,
-                    in: 1...5,
-                    step: 1
-                ) {
-                    Text("How hard was it?")
-                } onEditingChanged: { _ in
-                    if !hasRatedMood {
-                        hasRatedMood = true
-                        Haptics.selection()
-                    }
-                }
-                .tint(hasRatedMood ? moodTint : Color.accentColor)
-                .onChange(of: moodSliderValue) { _, _ in
-                    // VoiceOver adjustable actions change the value without
-                    // triggering onEditingChanged, so commit the rating here too.
+            Slider(
+                value: $moodSliderValue,
+                in: 1...5,
+                step: 1
+            ) {
+                Text("How hard was it?")
+            } onEditingChanged: { _ in
+                if !hasRatedMood {
                     hasRatedMood = true
                     Haptics.selection()
                 }
-                .accessibilityValue(hasRatedMood ? moodLabel(displayedMood) : "Not rated")
-
-                HStack {
-                    Text("Meh")
-                    Spacer()
-                    Text("Brutal")
-                }
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.tertiary)
             }
+            .tint(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+            .onChange(of: moodSliderValue) { _, _ in
+                // VoiceOver adjustable actions change the value without
+                // triggering onEditingChanged, so commit the rating here too.
+                hasRatedMood = true
+                Haptics.selection()
+            }
+            .accessibilityValue(hasRatedMood ? moodLabel(displayedMood) : "Not rated")
+
+            HStack {
+                Text("Meh")
+                Spacer()
+                Text("Brutal")
+            }
+            .hexStyle(.secondary)
+            .foregroundStyle(Color.liftTextMuted)
+            .accessibilityHidden(true)
         }
-        .padding(16)
-        .background(Color.liftCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal)
     }
 
     /// Mood implied by the current slider position (used for display even
@@ -367,32 +322,18 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    private var moodTint: Color {
-        switch displayedMood {
-        case 1, 2: return Color.accentColor
-        case 3, 4: return Color.liftSuccess
-        default: return Color.liftWarning
-        }
-    }
-
     // MARK: - Notes
 
-    private var notesCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Notes")
-                .font(.headline)
-                .padding(.horizontal)
-
+    private var notesSection: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel("Notes")
             TextField("How was the session?", text: $notes, axis: .vertical)
                 .lineLimit(3...6)
-                .padding(14)
-                .background(Color.liftCardBackground)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16)
-                        .strokeBorder(Color(.separator).opacity(0.5), lineWidth: 0.5)
-                )
-                .padding(.horizontal)
+                .hexStyle(.body)
+                .foregroundStyle(Color.liftText)
+                .padding(LiftLayout.space16)
+                .background(Color.liftSurface)
+                .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
         }
     }
 
@@ -403,34 +344,12 @@ struct WorkoutSummaryView: View {
             onSaveMoodAndNotes(selectedMood, notes.isEmpty ? nil : notes)
             onDismiss()
         } label: {
-            Text("Done")
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(
-                    LinearGradient(
-                        colors: [Color.liftButtonFill, Color.liftButtonFill],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .foregroundStyle(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: Color.liftButtonFill.opacity(0.3), radius: 10, y: 5)
+            Text(celebration.isFullFinish ? "Done. Nice work." : "Done")
         }
-        .padding(.horizontal)
-        .padding(.bottom, 20)
+        .buttonStyle(.liftFilled)
     }
 
     // MARK: - Helpers
-
-    private var completedSetsCount: Int {
-        // completedAt marks completion (bodyweight sets finish at weight 0);
-        // the weight/reps fallback covers sets saved before it was stamped.
-        session.exerciseLogs.reduce(0) { total, log in
-            total + log.sets.filter { $0.completedAt != nil || ($0.weightKg > 0 && $0.reps > 0) }.count
-        }
-    }
 
     /// The session's best working set for one exercise, phrased in whatever
     /// that exercise is measured in.
@@ -441,7 +360,7 @@ struct WorkoutSummaryView: View {
         let weighted = workingSets.filter { $0.weightKg > 0 }
         if let best = weighted.max(by: { $0.estimated1RM < $1.estimated1RM }) {
             let w = UnitConversionService.convertWeight(best.weightKg, to: unitSystem)
-            return "Best: \(w.formatted()) \(UnitConversionService.weightLabel(for: unitSystem)) x \(best.reps)"
+            return "Best: \(w.formatted()) \(UnitConversionService.weightLabel(for: unitSystem)) × \(best.reps)"
         }
         if let best = workingSets.max(by: { $0.reps < $1.reps }), best.reps > 0 {
             return "Best: \(best.reps) reps"
@@ -464,8 +383,7 @@ struct WorkoutSummaryView: View {
         }
     }
 
-    // Difficulty ascends from 1 (too easy) to 5 (overreached); 3-4 is the
-    // productive zone, which is why the tint rewards the middle of the scale.
+    // Difficulty ascends from 1 (too easy) to 5 (overreached).
     private func moodLabel(_ mood: Int) -> String {
         switch mood {
         case 1: return "Meh"
@@ -478,40 +396,143 @@ struct WorkoutSummaryView: View {
     }
 }
 
-// MARK: - Summary Stat Card
+// MARK: - Stat
 
-private struct SummaryStatCard: View {
-    let title: String
+/// One celebration stat: the number in the display face, a label under it.
+private struct CelebrationStat: View {
     let value: String
-    let icon: String
+    let caption: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Image(systemName: icon)
-                .font(.subheadline)
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(value)
-                    .font(.hexDisplay(34, relativeTo: .title2))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.hexDisplay(34, relativeTo: .title2))
+                .monospacedDigit()
+                .foregroundStyle(Color.liftText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+            Text(caption)
+                .hexStyle(.label)
+                .foregroundStyle(Color.liftTextMuted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color.liftCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title): \(value)")
+        .accessibilityLabel("\(value) \(caption)")
+    }
+}
+
+// MARK: - Staggered fade-up
+
+/// Each part fades up 0.2 s after the one before. Reduce Motion keeps the
+/// fade and drops the movement.
+private struct FadeUp: ViewModifier {
+    let step: Int
+    let visible: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(visible ? 1 : 0)
+            .offset(y: visible || reduceMotion ? 0 : 14)
+            .animation(
+                .easeOut(duration: reduceMotion ? 0.2 : 0.4).delay(Double(step) * 0.2),
+                value: visible
+            )
+    }
+}
+
+// MARK: - Embers
+
+/// Dots of light drifting up from the bottom of the screen behind the
+/// celebration. Finite and cheap: one pass of a fixed set of embers, all
+/// spawned in the first ~3.5 s, after which the timeline stops and only the
+/// static glow remains. Reduce Motion shows the glow alone. Calm (an early
+/// finish) uses fewer, dimmer embers: showing up still counts.
+private struct EmberField: View {
+    let isCalm: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var startDate = Date()
+    @State private var isFinished = false
+
+    private static let embers: [Ember] = (0..<18).map(Ember.init(index:))
+    private static let calmCount = 8
+
+    var body: some View {
+        ZStack {
+            glow
+            if !reduceMotion && !isFinished {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: isFinished)) { context in
+                    Canvas { canvas, size in
+                        let elapsed = context.date.timeIntervalSince(startDate)
+                        let embers = isCalm ? Array(Self.embers.prefix(Self.calmCount)) : Self.embers
+                        for ember in embers {
+                            ember.draw(in: &canvas, size: size, elapsed: elapsed, dim: isCalm)
+                        }
+                    }
+                }
+                .task {
+                    try? await Task.sleep(for: .seconds(Ember.maxEnd + 0.5))
+                    isFinished = true
+                }
+            }
+        }
+    }
+
+    /// A soft warm light at the bottom edge.
+    private var glow: some View {
+        GeometryReader { proxy in
+            RadialGradient(
+                colors: [Color.liftAccent.opacity(isCalm ? 0.10 : 0.18), Color.liftAccent.opacity(0)],
+                center: .bottom,
+                startRadius: 0,
+                endRadius: max(proxy.size.width, proxy.size.height) * 0.55
+            )
+        }
+    }
+}
+
+private struct Ember {
+    static let maxDelay: Double = 3.5
+    static let maxDuration: Double = 6
+    static var maxEnd: Double { maxDelay + maxDuration }
+
+    let x: Double
+    let diameter: Double
+    let delay: Double
+    let duration: Double
+    let drift: Double
+    let phase: Double
+    let isSecondary: Bool
+
+    /// Deterministic pseudo-random layout per index, so a redraw never
+    /// reshuffles the embers.
+    init(index: Int) {
+        func random(_ k: Int) -> Double {
+            let v = sin(Double(index) * 12.9898 + Double(k) * 78.233) * 43758.5453
+            return v - floor(v)
+        }
+        x = 0.06 + random(1) * 0.88
+        diameter = 3 + random(2) * 3
+        delay = random(3) * Self.maxDelay
+        duration = 4 + random(4) * (Self.maxDuration - 4)
+        drift = 6 + random(5) * 14
+        phase = random(6) * .pi * 2
+        isSecondary = index % 5 == 4
+    }
+
+    func draw(in canvas: inout GraphicsContext, size: CGSize, elapsed: Double, dim: Bool) {
+        let progress = (elapsed - delay) / duration
+        guard progress > 0, progress < 1 else { return }
+        let fadeIn = 0.15
+        var alpha = progress < fadeIn ? progress / fadeIn : (1 - progress) / (1 - fadeIn)
+        alpha *= dim ? 0.45 : 0.85
+        let y = size.height * (1.02 - progress * 0.75)
+        let cx = size.width * x + sin(progress * .pi * 1.6 + phase) * drift
+        let rect = CGRect(x: cx - diameter / 2, y: y - diameter / 2, width: diameter, height: diameter)
+        let color = isSecondary ? Color.liftSecondary : Color.liftAccent
+        canvas.fill(Path(ellipseIn: rect), with: .color(color.opacity(alpha)))
     }
 }

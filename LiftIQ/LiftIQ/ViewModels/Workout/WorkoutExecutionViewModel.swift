@@ -1713,6 +1713,19 @@ final class WorkoutExecutionViewModel: Identifiable {
         !completedSetIds.isEmpty
     }
 
+    /// What the workout-complete screen says: full finish vs called early,
+    /// lifts that went up today, and the next plan day. Read after finish.
+    var celebration: WorkoutCelebration {
+        WorkoutCelebration.make(
+            session: session,
+            suggestions: progressionSuggestions,
+            plan: planForAIModification,
+            incrementKg: { [weightIncrements, exerciseDetails] log in
+                weightIncrements.increment(for: exerciseDetails[log.exerciseId])
+            }
+        )
+    }
+
     // MARK: - Private Helpers
 
     /// Maps log index -> group index by position. Never maps past the end of
