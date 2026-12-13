@@ -8,6 +8,7 @@ struct WelcomeView: View {
                     Text("LiftIQ")
                         .font(.hexDisplay(48, relativeTo: .largeTitle))
                         .tracking(48 * 0.08)
+                        .accessibilityIdentifier("wordmark")
                     Text("Train Smarter. Lift Stronger.")
                         .font(.title3)
                         .foregroundStyle(.secondary)
