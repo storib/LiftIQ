@@ -9,6 +9,9 @@ enum Constants {
     // per-set e1RM observations carry ~8-10% noise while trained lifters gain
     // 1-3%/year, so no per-session rule can detect a true plateau.
     static let stallThreshold = 3
+    /// Days since a lift's last session after which an earned increase
+    /// becomes "re-establish the old weight" (`ProgressionReason.returning`).
+    static let returnGapDays = 42
     /// Seconds added to a timed hold once the prescribed ceiling is reached —
     /// the time-domain equivalent of one weight increment.
     static let holdProgressionStepSeconds = 5

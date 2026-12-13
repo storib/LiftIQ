@@ -217,7 +217,8 @@ final class DashboardViewModel {
             // passes them: Today prints these numbers, so they must agree.
             Self.currentSuggestions(
                 plan: plan, sessions: sessions, progressionService: $0, exercises: exercises,
-                increments: profile?.effectiveWeightIncrements ?? .standard
+                increments: profile?.effectiveWeightIncrements ?? .standard,
+                now: referenceDate
             )
         } ?? []
         // Reloads that don't pass the progression service (e.g. after a
@@ -307,7 +308,8 @@ final class DashboardViewModel {
         sessions: [WorkoutSession],
         progressionService: ProgressionService,
         exercises: [String: Exercise],
-        increments: WeightIncrements = .standard
+        increments: WeightIncrements = .standard,
+        now: Date? = nil
     ) -> [PlanSlotSuggestion] {
         let shape = SlotHistory.PlanShape(plan: plan)
         let planSessions = sessions.filter { $0.planId == plan.id }
@@ -326,7 +328,8 @@ final class DashboardViewModel {
                           for: planned,
                           previousLogs: logs,
                           exerciseInfo: exercises[planned.exerciseId],
-                          increments: increments
+                          increments: increments,
+                          now: now
                       ) else { continue }
                 results.append(PlanSlotSuggestion(dayId: day.id, dayName: day.name, planned: planned, suggestion: suggestion))
             }
@@ -403,6 +406,49 @@ final class DashboardViewModel {
     /// "Keep going": starts the next block from now. The plan keeps its
     /// content; only the block boundary moves, so the review card retires
     /// and the week counter restarts.
+    /// The accessory swaps to offer when the lifter keeps going at a block's
+    /// end. Waits for the catalog if it hasn't loaded (it's cache-first), so
+    /// a cold start doesn't silently skip the offer.
+    func rotationProposal(
+        plan: WorkoutPlan,
+        profile: UserProfile?,
+        exerciseService: any ExerciseServicing,
+        now: Date = Date()
+    ) async -> ExerciseRotation.Proposal {
+        if exerciseService.exercises.isEmpty {
+            try? await exerciseService.loadExercises()
+        }
+        return Self.rotationProposal(
+            plan: plan, profile: profile, exercises: exerciseService.exercises,
+            sessions: completedSessions, slotSuggestions: slotSuggestions, now: now
+        )
+    }
+
+    /// Pure wiring for `rotationProposal`: the lifter's variety, the default
+    /// gym's equipment (what generation uses), preferences, and the slots
+    /// whose current suggestion is a stall. Lifts done since this block
+    /// started aren't fresh.
+    nonisolated static func rotationProposal(
+        plan: WorkoutPlan,
+        profile: UserProfile?,
+        exercises: [Exercise],
+        sessions: [WorkoutSession],
+        slotSuggestions: [PlanSlotSuggestion],
+        now: Date = Date()
+    ) -> ExerciseRotation.Proposal {
+        ExerciseRotation.propose(
+            plan: plan,
+            variety: profile?.effectiveTrainingVariety ?? .balanced,
+            equipment: Set(profile?.effectiveGymSetup.equipment ?? []),
+            exercises: Dictionary(exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            preferences: profile?.exercisePreferences ?? [:],
+            sessions: sessions,
+            stalledSlotIds: Set(slotSuggestions.filter(\.suggestion.isStalled).map(\.planned.id)),
+            freshSince: plan.effectiveBlockStart,
+            now: now
+        )
+    }
+
     func startNextBlock(plan: WorkoutPlan, workoutService: any WorkoutServicing, now: Date = Date()) async throws {
         var next = plan
         next.blockStartedAt = now

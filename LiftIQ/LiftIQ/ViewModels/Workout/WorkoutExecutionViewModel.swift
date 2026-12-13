@@ -1185,7 +1185,8 @@ final class WorkoutExecutionViewModel: Identifiable {
                    for: planned,
                    previousLogs: recent,
                    exerciseInfo: exerciseDetails[newExercise.id],
-                   increments: weightIncrements
+                   increments: weightIncrements,
+                   now: session.startedAt
                ) {
                 progressionSuggestions[key] = suggestion
             }
@@ -1843,7 +1844,8 @@ final class WorkoutExecutionViewModel: Identifiable {
                 for: planned,
                 previousLogs: logs,
                 exerciseInfo: exerciseDetails[log.exerciseId],
-                increments: weightIncrements
+                increments: weightIncrements,
+                now: session.startedAt
             ) {
                 progressionSuggestions[key] = suggestion
             }
@@ -2550,6 +2552,8 @@ final class WorkoutExecutionViewModel: Identifiable {
         case .stall(let stuckKg, let sessions):
             // A back-off probe, not an alarm; the stuck weight stays in view.
             return "\(sessions) sessions at \(weight(stuckKg)). Try **\(target)** and build back up."
+        case .returning(_, let weeksAway):
+            return "Back after \(weeksAway) weeks. **\(target)**, your last top weight. Own it again, then move up."
         case .newRepRange(let previousTopKg, let previousReps):
             return "New rep range. \(previousReps) at \(weight(previousTopKg)) last time, so start at **\(target)** for \(s.suggestedRepsMin)-\(s.suggestedRepsMax)."
         }

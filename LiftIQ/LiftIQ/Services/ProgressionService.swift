@@ -32,6 +32,11 @@ enum ProgressionReason: Equatable {
     /// nothing about the new range, so the suggestion is re-derived from the
     /// estimated max. `previousReps` were done at `previousTopKg`.
     case newRepRange(previousTopKg: Double, previousReps: Int)
+    /// Last session earned an increase, but it was `weeksAway` weeks ago
+    /// (`Constants.returnGapDays` or more: a long break, or a lift rotated
+    /// back into its slot after a block away). Re-establish the old top
+    /// weight before adding to it.
+    case returning(previousTopKg: Double, weeksAway: Int)
 }
 
 extension ProgressionReason {
@@ -46,6 +51,7 @@ extension ProgressionReason {
         case .bodyweight: return "bodyweight"
         case .hold: return "hold"
         case .newRepRange: return "newRepRange"
+        case .returning: return "returning"
         }
     }
 }
@@ -79,7 +85,8 @@ final class ProgressionService {
         for exercise: PlannedExercise,
         previousLogs: [ExerciseLog],
         exerciseInfo: Exercise?,
-        increments: WeightIncrements = .standard
+        increments: WeightIncrements = .standard,
+        now: Date? = nil
     ) -> ProgressionSuggestion? {
         guard let lastLog = previousLogs.first else { return nil }
         let workingSets = lastLog.sets.filter { $0.setType == .working }
@@ -191,6 +198,24 @@ final class ProgressionService {
         let bestRecentTop = choseLighter ? 0 : provenRecentTop
 
         if bestReps >= repsMax && allAboveFloor {
+            // An increase earned weeks ago isn't one today: after a long
+            // gap (a break, or a lift rotated back in after a block away)
+            // the lifter re-establishes the old top weight first.
+            // `now` is opt-in so pure callers stay date-free; Today and the
+            // workout screen both pass theirs so they still agree.
+            if let now, let last = lastLog.sets.compactMap(\.completedAt).max(),
+               now.timeIntervalSince(last) >= Double(Constants.returnGapDays) * 86_400 {
+                return ProgressionSuggestion(
+                    exerciseId: exercise.exerciseId,
+                    suggestedWeight: topWeight,
+                    suggestedRepsMin: repsMin,
+                    suggestedRepsMax: repsMax,
+                    reason: .returning(
+                        previousTopKg: topWeight,
+                        weeksAway: Int(now.timeIntervalSince(last) / (7 * 86_400))
+                    )
+                )
+            }
             return ProgressionSuggestion(
                 exerciseId: exercise.exerciseId,
                 suggestedWeight: max(topWeight + increment, bestRecentTop),
