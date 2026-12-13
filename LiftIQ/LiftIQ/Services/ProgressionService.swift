@@ -141,6 +141,26 @@ final class ProgressionService {
             topWeight: topWeight, bestReps: bestReps,
             repsMin: repsMin, repsMax: repsMax, increment: increment
         ) {
+            // Far below the floor for `stallThreshold` sessions running at the
+            // same weight is a stall, whatever caused it: keep it a stall so
+            // the coach can offer a change, but suggest the lighter of the
+            // back-off and the re-derived weight. (The logs don't record the
+            // prescription they were lifted under, so three heavy sessions
+            // from before a range edit read the same way; applying a coach
+            // suggestion snoozes the edited slot, which covers the common case.)
+            if bestReps < repsMin {
+                let misses = consecutiveFloorMisses(logs: previousLogs, repsMin: repsMin, atWeight: topWeight)
+                let backoff = backoffWeight(from: topWeight, increment: increment)
+                if misses >= Constants.stallThreshold, backoff < topWeight - 0.001 {
+                    return ProgressionSuggestion(
+                        exerciseId: exercise.exerciseId,
+                        suggestedWeight: min(backoff, rederived),
+                        suggestedRepsMin: repsMin,
+                        suggestedRepsMax: repsMax,
+                        reason: .stall(stuckKg: topWeight, sessions: misses)
+                    )
+                }
+            }
             return ProgressionSuggestion(
                 exerciseId: exercise.exerciseId,
                 suggestedWeight: rederived,
@@ -230,19 +250,21 @@ final class ProgressionService {
     }
 
     /// The weight for today's range when last session's best top set was far
-    /// outside it, else nil. "Far" is more than max(3, half the bound) reps
-    /// past either end. The weight targets the middle of the new range from
-    /// the Epley max, rounded down to a loadable increment.
+    /// outside it, else nil. "Far" is 3 or more reps under the floor (5 on
+    /// 8-12: a 5RM held for sets of 8 fails every set), or more than
+    /// max(3, half the ceiling) reps over the ceiling. The weight targets the
+    /// top of the new range from the Epley max, rounded down to a loadable
+    /// increment: Epley overestimates from high-rep sets, and a conservative
+    /// first session leaves room for the normal increase to take over.
     private func rederivedWeight(
         topWeight: Double, bestReps: Int, repsMin: Int, repsMax: Int, increment: Double
     ) -> Double? {
         guard bestReps > 0, increment > 0 else { return nil }
-        let farBelow = bestReps <= repsMin - max(3, repsMin / 2)
+        let farBelow = bestReps <= repsMin - 3
         let farAbove = bestReps >= repsMax + max(3, repsMax / 2)
         guard farBelow || farAbove else { return nil }
         let estimatedMax = Epley.estimated1RM(weight: topWeight, reps: bestReps)
-        let middle = Double(repsMin + repsMax) / 2
-        let target = estimatedMax / (1 + middle / 30)
+        let target = estimatedMax / (1 + Double(repsMax) / 30)
         let rounded = (target / increment).rounded(.down) * increment
         return max(rounded, increment)
     }

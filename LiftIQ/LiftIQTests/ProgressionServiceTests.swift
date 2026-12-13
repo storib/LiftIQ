@@ -236,22 +236,42 @@ final class ProgressionServiceTests: XCTestCase {
 
     func testRangeChangeToHigherRepsRederivesALighterWeight() {
         // 100 x 5 on the old 4-6 range, the plan is now 10-12. Holding 100
-        // would fail every set; the Epley max (116.7) at 11 reps is ~85.4,
-        // rounded down to 85.
+        // would fail every set; the Epley max (116.7) at 12 reps is ~83.3,
+        // rounded down to 82.5.
         let log = makeLog(sets: [(100, 5), (100, 5), (100, 4)])
         let suggestion = service.suggest(for: makePlanned(repsMin: 10, repsMax: 12), previousLogs: [log], exerciseInfo: nil)
         XCTAssertEqual(suggestion?.reason, .newRepRange(previousTopKg: 100, previousReps: 5))
-        XCTAssertEqual(suggestion?.suggestedWeight, 85)
+        XCTAssertEqual(suggestion?.suggestedWeight, 82.5)
         XCTAssertFalse(suggestion?.isStalled ?? true)
+    }
+
+    func testFiveRepsOnEightToTwelveRederives() {
+        // A heavy 3-5 day's 100 x 5 graded against 8-12: three reps under the
+        // floor is far enough. Epley 116.7 at 12 reps is ~83.3 → 82.5.
+        let log = makeLog(sets: [(100, 5), (100, 5), (100, 5)])
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: [log], exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.reason, .newRepRange(previousTopKg: 100, previousReps: 5))
+        XCTAssertEqual(suggestion?.suggestedWeight, 82.5)
+    }
+
+    func testRepeatedFarMissesAtOneWeightStillStall() {
+        // Three sessions of 100 x 5 on 8-12: a stall, so the coach can offer a
+        // change, at the lighter of the back-off (90) and re-derived (82.5).
+        let fail = { (id: String) in self.makeLog(id: id, sets: [(100, 5), (100, 5), (100, 4)]) }
+        let logs = [fail("log-1"), fail("log-2"), fail("log-3")]
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: logs, exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.reason, .stall(stuckKg: 100, sessions: 3))
+        XCTAssertEqual(suggestion?.suggestedWeight, 82.5)
+        XCTAssertTrue(suggestion?.isStalled ?? false)
     }
 
     func testRangeChangeToLowerRepsRederivesAHeavierWeight() {
         // 60 x 12 on 8-12, the plan is now 3-5: +2.5 kg would be a warm-up.
-        // Epley max 84 at 4 reps is ~74.1, rounded down to 72.5.
+        // Epley max 84 at 5 reps is 72, rounded down to 70.
         let log = makeLog(sets: [(60, 12), (60, 12), (60, 11)])
         let suggestion = service.suggest(for: makePlanned(repsMin: 3, repsMax: 5), previousLogs: [log], exerciseInfo: nil)
         XCTAssertEqual(suggestion?.reason, .newRepRange(previousTopKg: 60, previousReps: 12))
-        XCTAssertEqual(suggestion?.suggestedWeight, 72.5)
+        XCTAssertEqual(suggestion?.suggestedWeight, 70)
     }
 
     func testAFewRepsOutsideTheRangeIsNotARangeChange() {
