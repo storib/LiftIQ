@@ -34,7 +34,10 @@ final class BetaEventLoggerTests: XCTestCase {
 
         logger.log("session_started", ["source": "dashboard"])
 
-        await fulfillment(of: [writer.expectation], timeout: 2)
+        // The write runs on a detached .utility task. On a busy CI simulator
+        // that low-priority work can wait several seconds behind the test
+        // host's launch, so give it room; a logger that never writes still fails.
+        await fulfillment(of: [writer.expectation], timeout: 15)
         let write = writer.all.first
         XCTAssertEqual(write?.name, "session_started")
         XCTAssertEqual(write?.props["source"] as? String, "dashboard")

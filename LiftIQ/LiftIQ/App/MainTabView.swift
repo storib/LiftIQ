@@ -14,7 +14,7 @@ struct MainTabView: View {
                 DashboardView()
             }
             .tabItem {
-                Label("Dashboard", systemImage: "house.fill")
+                Label("Today", systemImage: "house.fill")
             }
             .tag(0)
 

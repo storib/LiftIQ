@@ -72,6 +72,19 @@ struct WeightIncrements: Codable, Hashable {
         if exercise.equipment.contains(.dumbbell) { return dumbbellKg }
         return machineKg
     }
+
+    /// Plate-realistic steps in a display unit: what Profile offers and what
+    /// the workout steppers snap to.
+    static func displayChoices(for unit: UnitSystem) -> [Double] {
+        unit == .metric ? [1, 1.25, 2, 2.5, 5] : [2.5, 5, 10]
+    }
+
+    /// A stored kg step as the nearest display-unit choice (2.5 kg reads as
+    /// 5 lb, 2.27 kg as 5 lb, 1.25 kg as 1.25 kg).
+    static func displayStep(_ kg: Double, unit: UnitSystem) -> Double {
+        let value = UnitConversionService.convertWeight(kg, to: unit)
+        return displayChoices(for: unit).min { abs($0 - value) < abs($1 - value) } ?? value
+    }
 }
 
 extension UserProfile {

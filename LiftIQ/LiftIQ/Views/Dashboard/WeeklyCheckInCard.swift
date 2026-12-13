@@ -11,16 +11,17 @@ struct WeeklyCheckInCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: "calendar.badge.checkmark")
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Weekly check-in")
-                        .font(.headline)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: LiftLayout.space8) {
+                    Text("Coach")
+                        .hexStyle(.coachLabel)
+                        .foregroundStyle(Color.accentColor)
+                    Text("Last week, reviewed.")
+                        .hexStyle(.displayM)
+                        .foregroundStyle(Color.liftText)
                     Text(weekLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .hexStyle(.secondary)
+                        .foregroundStyle(Color.liftTextMuted)
                 }
                 Spacer()
                 Button {
@@ -28,7 +29,7 @@ struct WeeklyCheckInCard: View {
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.liftTextMuted)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -37,9 +38,9 @@ struct WeeklyCheckInCard: View {
 
             switch viewModel.state {
             case .ready:
-                Text("A short read on last week from Claude: what went well, and one thing to try next week.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text("A short read on last week: what went well, and one thing to try next.")
+                    .hexStyle(.bodyL)
+                    .foregroundStyle(Color.liftText)
                     .fixedSize(horizontal: false, vertical: true)
                 generateButton(title: "Review my week")
 
@@ -47,8 +48,8 @@ struct WeeklyCheckInCard: View {
                 HStack(spacing: 10) {
                     ProgressView()
                     Text("Reading last week…")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .hexStyle(.bodyL)
+                        .foregroundStyle(Color.liftTextMuted)
                 }
                 .frame(maxWidth: .infinity, minHeight: 44)
 
@@ -65,10 +66,10 @@ struct WeeklyCheckInCard: View {
                 EmptyView()
             }
         }
-        .padding(16)
-        .background(Color.liftCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .padding(.horizontal)
+        .padding(LiftLayout.blockPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.liftCoach)
+        .clipShape(RoundedRectangle(cornerRadius: LiftLayout.blockRadius))
         .sheet(isPresented: $showingConsent) {
             AIConsentSheet(
                 onAccept: {
@@ -89,14 +90,9 @@ struct WeeklyCheckInCard: View {
                 showingConsent = true
             }
         } label: {
-            Label(title, systemImage: "wand.and.stars")
-                .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .background(Color.accentColor.opacity(0.1))
-                .foregroundStyle(Color.accentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            Text(title)
         }
+        .buttonStyle(QuietActionButtonStyle(color: .liftAccent))
     }
 
     private func resultBody(_ insights: WeeklyInsights) -> some View {
@@ -110,13 +106,15 @@ struct WeeklyCheckInCard: View {
                     Text(line)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.subheadline)
+                .hexStyle(.bodyL)
+                .foregroundStyle(Color.liftText)
             }
             HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "arrow.right.circle.fill")
+                Image(systemName: "arrow.right")
                     .foregroundStyle(Color.accentColor)
                 Text("Next week: \(insights.actionItem)")
-                    .font(.subheadline.weight(.medium))
+                    .hexStyle(.bodyL)
+                    .foregroundStyle(Color.liftText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 2)

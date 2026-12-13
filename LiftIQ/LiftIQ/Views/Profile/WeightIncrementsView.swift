@@ -18,7 +18,7 @@ struct WeightIncrementsView: View {
 
     /// Plate-realistic steps in the display unit.
     private var choices: [Double] {
-        unitSystem == .metric ? [1, 1.25, 2, 2.5, 5] : [2.5, 5, 10]
+        WeightIncrements.displayChoices(for: unitSystem)
     }
 
     private var unitLabel: String { UnitConversionService.weightLabel(for: unitSystem) }
