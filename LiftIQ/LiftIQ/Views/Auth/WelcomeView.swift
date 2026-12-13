@@ -5,7 +5,7 @@ struct WelcomeView: View {
         NavigationStack {
             VStack(spacing: 24) {
                 VStack(spacing: 8) {
-                    Text("LiftIQ")
+                    Text("Hexbar")
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                     Text("Train Smarter. Lift Stronger.")
                         .font(.title3)
@@ -51,7 +51,7 @@ struct TutorialCarousel: View {
         TutorialSlide(
             icon: "brain.head.profile",
             title: "AI-Powered Programs",
-            description: "Tell LiftIQ your goals, schedule, and equipment — get a personalized training plan in seconds."
+            description: "Tell Hexbar your goals, schedule, and equipment — get a personalized training plan in seconds."
         ),
         TutorialSlide(
             icon: "timer",

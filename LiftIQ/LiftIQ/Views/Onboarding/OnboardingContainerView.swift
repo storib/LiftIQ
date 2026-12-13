@@ -151,7 +151,7 @@ struct OnboardingWelcomeStep: View {
                 }
 
                 VStack(spacing: 8) {
-                    Text("Welcome to LiftIQ")
+                    Text("Welcome to Hexbar")
                         .font(.title.bold())
                     Text("Your intelligent lifting companion")
                         .font(.subheadline)

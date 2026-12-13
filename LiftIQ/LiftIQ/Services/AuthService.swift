@@ -133,7 +133,7 @@ enum AuthServiceError: LocalizedError {
         case .missingCurrentUser:
             return "No signed-in Firebase user was found."
         case .userMismatch:
-            return "The signed-in Firebase user does not match the loaded LiftIQ account."
+            return "The signed-in Firebase user does not match the loaded Hexbar account."
         }
     }
 }

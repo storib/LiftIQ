@@ -30,7 +30,7 @@ struct WeightIncrementsView: View {
                 row("Dumbbell", value: $dumbbell)
                 row("Machine & cable", value: $machine)
             } footer: {
-                Text("LiftIQ suggests the next weight in these steps. Pick what your gym's plates and stacks actually allow.")
+                Text("Hexbar suggests the next weight in these steps. Pick what your gym's plates and stacks actually allow.")
             }
             Section {
                 Button("Reset to Defaults") {

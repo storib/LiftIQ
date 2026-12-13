@@ -629,7 +629,7 @@ struct DashboardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .accessibilityValue([hasSession ? "LiftIQ workout" : nil, hasExternalActivity ? "Health activity" : nil]
+        .accessibilityValue([hasSession ? "Hexbar workout" : nil, hasExternalActivity ? "Health activity" : nil]
             .compactMap { $0 }
             .joined(separator: ", "))
     }
@@ -720,7 +720,7 @@ private struct DayWorkoutRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.workoutName)
                     .font(.subheadline.weight(.semibold))
-                Text("LiftIQ · \(Formatters.durationString(from: session.durationSeconds))")
+                Text("Hexbar · \(Formatters.durationString(from: session.durationSeconds))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
