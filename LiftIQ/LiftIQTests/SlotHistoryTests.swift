@@ -7,7 +7,9 @@ import XCTest
 @MainActor
 final class SlotHistoryTests: XCTestCase {
 
-    private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+    // Recent, not fixed: the workout screen grades history against the
+    // session's start (an increase earned 6+ weeks ago becomes a return).
+    private let t0 = Date()
 
     private func planned(_ exerciseId: String, day: String, repsMin: Int, repsMax: Int) -> PlannedExercise {
         PlannedExercise(

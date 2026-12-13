@@ -183,7 +183,8 @@ enum Readiness {
         case .increase(let previousTopKg),
              .holdNearTarget(let previousTopKg, _, _),
              .holdFloorMissed(let previousTopKg, _, _),
-             .holdRebuilding(let previousTopKg, _, _):
+             .holdRebuilding(let previousTopKg, _, _),
+             .returning(let previousTopKg, _):
             if previousTopKg > 0 { anchor = min(anchor, previousTopKg) }
         default:
             // Stall back-off, new rep range (and any reason added later):
