@@ -71,9 +71,9 @@ struct PostWorkoutCoaching: Equatable {
     }
 
     let nextTime: [NextTimeLift]
-    /// Lifts were worked today but progression history doesn't count this
-    /// session (a readiness easy day): `nextTime` is empty rather than
-    /// grading the session before today, and the screen says so instead.
+    /// A readiness easy day with work logged: progression history skips it,
+    /// so `nextTime` is empty rather than grading the session before today,
+    /// and the screen says so instead.
     let todayNotCounted: Bool
     /// Nil without a plan, or with a one-day plan (the next session is
     /// today's day again, which `nextTime` already covers).
@@ -110,9 +110,7 @@ struct PostWorkoutCoaching: Equatable {
         )
         let coaching = PostWorkoutCoaching(
             nextTime: lifts,
-            todayNotCounted: lifts.isEmpty && workedLogs(session).contains { log in
-                !countsAsHistory(log, of: session, plan: plan)
-            },
+            todayNotCounted: session.isReadinessAdjusted && !workedLogs(session).isEmpty,
             nextSession: nextSession(
                 after: session, plan: plan, day: nextDay, suggestions: suggestions,
                 isDeload: isDeload, exercises: exercises, names: names, incrementKg: incrementKg
@@ -271,6 +269,10 @@ extension PostWorkoutCoaching.NextTimeLift {
                 : "Best set \(bestReps). Chase \(s.suggestedRepsMax) next time."
         case .hold(let bestSeconds, let targetSeconds):
             return "Held \(Formatters.holdString(from: bestSeconds)). Go for \(Formatters.holdString(from: targetSeconds)) next time."
+        case .easyDay:
+            // Set on today's suggestions only, never by the service; here
+            // for completeness.
+            return "Easy day. Same plan next time."
         case .returning:
             // Only after a long gap; today's sets make the latest log, so
             // this is here for completeness.

@@ -136,6 +136,26 @@ final class PostWorkoutCoachingTests: XCTestCase {
         XCTAssertTrue(bench.detail(unit: .metric).hasPrefix("3 sessions at 100 kg"))
     }
 
+    func testAnEasyDayGradesNothingAndSaysSo() throws {
+        // A readiness easy day isn't progression history, so a row would
+        // grade the session before today. The earlier one hit the top.
+        let history = [
+            session("h1", day: "upper", at: t0.addingTimeInterval(-86_400 * 4), [
+                log("bench", slot: "p-bench", sets(60, [10, 10, 10])),
+            ]),
+        ]
+        var today = session("s1", day: "upper", at: t0, [log("bench", slot: "p-bench", sets(60, [8, 7]))])
+        today.adaptation = WorkoutAdaptation(
+            kind: .readiness, changes: [], usedAI: false, acceptedAt: t0,
+            readiness: ReadinessCheckIn(sleep: .rough, soreness: .ok, energy: .good)
+        )
+        XCTAssertTrue(today.isReadinessAdjusted)
+        let c = try XCTUnwrap(coaching(today: today, history: history))
+        XCTAssertTrue(c.nextTime.isEmpty)
+        XCTAssertTrue(c.todayNotCounted)
+        XCTAssertNotNil(c.nextSession, "the preview stays")
+    }
+
     func testDeloadWeekAnnouncesNoIncrease() throws {
         // Two sessions per week: after two more on this plan, week 2 is the deload.
         let history = [
