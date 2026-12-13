@@ -162,13 +162,32 @@ struct AIModifySheet: View {
 
     @ViewBuilder
     private func resultSections(_ result: AIWorkoutModification) -> some View {
-        Section("Proposed changes") {
+        Section {
             Label {
                 Text(result.changeSummary)
                     .font(.subheadline)
             } icon: {
                 Image(systemName: "wand.and.stars")
                     .foregroundStyle(Color.liftAccent)
+            }
+            if let report = result.report {
+                ForEach(Array(report.highlights.enumerated()), id: \.offset) { _, highlight in
+                    Label {
+                        Text(highlight)
+                            .font(.subheadline)
+                    } icon: {
+                        Image(systemName: "checkmark.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        } header: {
+            Text("Proposed changes")
+        } footer: {
+            // Counted by the server from the old and new plan, so the
+            // numbers are facts rather than the model's own tally.
+            if let report = result.report, report.proposedChanges + report.retainedExercises > 0 {
+                Text(report.countsLine)
             }
         }
 
@@ -253,15 +272,32 @@ struct AIModifySheet: View {
         }
         errorMessage = nil
         isSubmitting = true
+        let requestScope = scope
+        let userId = dependencies.authService.currentUserId
         Task {
             do {
+                // Plan-wide edits (block reviews, refreshes, coach
+                // suggestions) get the lifter's training history so "keep
+                // what's working" has something to go on. One-session edits
+                // don't need it.
+                var history: TrainingSummary?
+                if requestScope == .plan, let userId {
+                    history = await TrainingHistoryLoader.load(
+                        workoutService: dependencies.workoutService,
+                        exerciseService: dependencies.exerciseService,
+                        userId: userId,
+                        profile: profile,
+                        currentPlanId: plan?.id
+                    )
+                }
                 result = try await dependencies.aiService.modifyWorkout(
-                    scope: scope,
+                    scope: requestScope,
                     instruction: instruction.trimmingCharacters(in: .whitespacesAndNewlines),
                     plan: plan,
-                    workout: scope == .workout ? workout : nil,
+                    workout: requestScope == .workout ? workout : nil,
                     profile: profile,
-                    source: source
+                    source: source,
+                    history: history
                 )
             } catch {
                 errorMessage = error.localizedDescription

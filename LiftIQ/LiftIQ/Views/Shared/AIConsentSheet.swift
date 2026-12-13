@@ -34,7 +34,8 @@ struct AIConsentSheet: View {
                             "Injuries and exercise history",
                             "Your workout plan and any change requests you type",
                             "For the weekly check-in: two weeks of session counts, volume, best sets, and difficulty ratings",
-                            "When adapting a workout to another gym: that gym's equipment and any exercises you've chosen to avoid"
+                            "When adapting a workout to another gym: that gym's equipment and any exercises you've chosen to avoid",
+                            "For new programs and plan-wide changes: a 12-week training summary (best sets, missed rep targets, skipped or swapped exercises, workout length, difficulty), your earlier programs, your variety setting, and exercises you avoid"
                         ]
                     )
 

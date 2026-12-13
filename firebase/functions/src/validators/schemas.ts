@@ -38,6 +38,90 @@ export const InjurySchema = z.object({
   notes: z.string().max(500),
 }).strict();
 
+// How much a new block or program should change between blocks. Stored on
+// the client profile; "balanced" when absent.
+export const TrainingVarietySchema = z.enum(["consistent", "balanced", "highVariety"]);
+
+// One lift as the lifter would read it: weight already in the display unit
+// named by the summary's weightUnit, reps as logged.
+const PerformanceSetSchema = z.object({
+  weight: z.number().min(0).max(2000),
+  reps: z.number().int().min(0).max(300),
+}).strict();
+
+// Per-exercise strength direction over the summary window. `trend` is the
+// client's StrengthTrend verdict (e1RM normalizes across rep ranges, so one
+// verdict per exercise is sound) — a statistically gated call (~90%
+// one-sided); "unclear" is the expected answer and is not a plateau.
+export const ExercisePerformanceSchema = z.object({
+  exerciseId: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  sessions: z.number().int().min(0).max(500),
+  trend: z.enum(["progressing", "declining", "unclear", "insufficientData"]),
+}).strict();
+
+// Per plan slot (exercise on one day of the plan being reviewed), so the
+// model knows WHICH day's prescription a signal belongs to: heavy and
+// volume days of one lift are separate entries. earlyBest/recentBest are
+// the best set (by e1RM) of the slot's first and last three sessions —
+// only sent with at least four sessions, never single-session snapshots.
+export const SlotPerformanceSchema = z.object({
+  exerciseId: z.string().min(1).max(200),
+  dayNumber: z.number().int().min(1).max(14),
+  repsMin: z.number().int().min(1).max(300),
+  repsMax: z.number().int().min(1).max(300),
+  sessions: z.number().int().min(0).max(500),
+  earlyBest: PerformanceSetSchema.nullable().optional(),
+  recentBest: PerformanceSetSchema.nullable().optional(),
+  missedRepTargetSessions: z.number().int().min(0).max(500),
+  timesSkipped: z.number().int().min(0).max(500),
+  timesSwappedOut: z.number().int().min(0).max(500),
+  usualReplacementId: z.string().min(1).max(200).nullable().optional(),
+}).strict();
+
+export const DayPerformanceSchema = z.object({
+  dayNumber: z.number().int().min(1).max(14),
+  name: z.string().min(1).max(120),
+  plannedMinutes: z.number().int().min(0).max(600),
+  averageActualMinutes: z.number().int().min(0).max(600),
+  sessions: z.number().int().min(1).max(500),
+}).strict();
+
+export const ProgramHistoryEntrySchema = z.object({
+  name: z.string().min(1).max(120),
+  templateType: TemplateTypeSchema,
+  startedOn: z.string().min(8).max(40),
+  exerciseIds: z.array(z.string().min(1).max(200)).max(80),
+}).strict();
+
+// The training summary that lets generation and block refreshes learn from
+// what the lifter actually did. Every field is aggregate; no names, dates of
+// birth or body measurements. Sent only with AI consent v5+.
+export const PerformanceSummarySchema = z.object({
+  windowWeeks: z.number().int().min(1).max(26),
+  weightUnit: z.enum(["kg", "lb"]),
+  sessionsCompleted: z.number().int().min(0).max(2000),
+  plannedSessionsPerWeek: z.number().int().min(1).max(7).nullable().optional(),
+  averageSessionsPerWeek: z.number().min(0).max(14),
+  averageDifficulty: z.number().min(1).max(5).nullable().optional(),
+  // How many sessions carry a difficulty rating — two "Brutal" ratings are
+  // not a pattern.
+  difficultyRatings: z.number().int().min(0).max(2000),
+  averageRPE: z.number().min(1).max(10).nullable().optional(),
+  exercises: z.array(ExercisePerformanceSchema).max(40),
+  slots: z.array(SlotPerformanceSchema).max(60),
+  days: z.array(DayPerformanceSchema).max(7),
+  previousPrograms: z.array(ProgramHistoryEntrySchema).max(3),
+}).strict();
+
+// Optional context both plan generation and modification accept. All three
+// are optional so older app builds keep working unchanged.
+const TrainingContextFields = {
+  performanceSummary: PerformanceSummarySchema.nullable().optional(),
+  trainingVariety: TrainingVarietySchema.nullable().optional(),
+  avoidedExerciseIds: z.array(z.string().min(1).max(200)).max(100).optional().default([]),
+};
+
 export const GenerateWorkoutPlanRequestSchema = z.object({
   experienceLevel: ExperienceLevelSchema,
   goals: z.array(GoalSchema).min(1).max(4),
@@ -46,6 +130,7 @@ export const GenerateWorkoutPlanRequestSchema = z.object({
   sessionDurationMinutes: z.number().int().min(20).max(180),
   injuries: z.array(InjurySchema).max(20).optional().default([]),
   templateType: TemplateTypeSchema,
+  ...TrainingContextFields,
 }).strict();
 
 // Field names/shapes match what AIService.swift sends for suggestExerciseSwap:
@@ -180,21 +265,38 @@ export const ModifyWorkoutRequestSchema = z.object({
   availableEquipment: z.array(EquipmentSchema).min(1).max(11),
   injuries: z.array(InjurySchema).max(20).optional().default([]),
   experienceLevel: ExperienceLevelSchema,
+  ...TrainingContextFields,
 }).strict().refine(
   (req) => (req.scope === "plan" ? !!req.plan : !!req.workout),
   { message: "scope 'plan' requires plan; scope 'workout' requires workout" },
 );
 
 // Forced tool inputs for modifyWorkout.
+// `highlights` are the model's one-line reasons ("You've swapped split
+// squats for reverse lunges four times, so lunges are now in the plan").
+// Optional so a response without them still applies; the counts the app
+// shows are computed by the server from the diff, never by the model.
+// Lenient on purpose (sanitizeHighlights trims and caps them): a long or
+// null highlight must never fail a plan that is otherwise valid.
+const HighlightsSchema = z.array(z.string().max(2000)).max(20).nullable().optional();
+
 export const ModifiedPlanResponseSchema = z.object({
   changeSummary: z.string().min(1).max(2000),
+  highlights: HighlightsSchema,
   plan: WorkoutPlanSchema,
 }).strict();
 
 export const ModifiedWorkoutResponseSchema = z.object({
   changeSummary: z.string().min(1).max(2000),
+  highlights: HighlightsSchema,
   workout: WorkoutTemplateSchema,
 }).strict();
+
+// generateWorkoutPlan's tool input carries the plan plus optional
+// programNotes; this pulls the notes out without touching plan parsing.
+export const ProgramNotesSchema = z.object({
+  programNotes: HighlightsSchema,
+}).passthrough();
 
 export const PlateauAnalysisSchema = z.object({
   isPlateaued: z.boolean(),

@@ -26,6 +26,15 @@ struct AIWorkoutModification {
     let changeSummary: String
     let plan: WorkoutPlan?
     let workout: WorkoutTemplate?
+    /// Server-computed counts and per-change reasons; nil from older servers.
+    var report: PlanChangeReport? = nil
+}
+
+/// A newly generated program plus why it looks the way it does.
+struct GeneratedProgram {
+    let plan: WorkoutPlan
+    /// Nil from older servers.
+    let report: ProgramReport?
 }
 
 @MainActor
@@ -41,10 +50,20 @@ final class AIService {
     }
 
     func generateWorkoutPlan(profile: UserProfile, templateType: TemplateType) async throws -> WorkoutPlan {
+        try await generateProgram(profile: profile, templateType: templateType, history: nil).plan
+    }
+
+    /// Generates a program that also takes the lifter's variety preference,
+    /// avoided exercises and (when given) training history into account.
+    func generateProgram(
+        profile: UserProfile,
+        templateType: TemplateType,
+        history: TrainingSummary?
+    ) async throws -> GeneratedProgram {
         isGenerating = true
         defer { isGenerating = false }
 
-        let data: [String: Any] = [
+        let base: [String: Any] = [
             "experienceLevel": profile.experienceLevel.rawValue,
             "goals": profile.goals.map { $0.rawValue },
             "availableEquipment": profile.availableEquipment.map { $0.rawValue },
@@ -53,15 +72,56 @@ final class AIService {
             "injuries": profile.injuries.map { ["bodyPart": $0.bodyPart, "severity": $0.severity, "notes": $0.notes] },
             "templateType": templateType.rawValue
         ]
+        let context = try Self.trainingContext(profile: profile, history: history)
 
-        let callable = functions.httpsCallable("generateWorkoutPlan")
-        callable.timeoutInterval = 180
-        let result = try await callable.call(data)
-        guard let json = result.data as? [String: Any],
+        let result = try await callWithContextFallback("generateWorkoutPlan", base: base, context: context)
+        guard let json = result as? [String: Any],
               let jsonData = try? JSONSerialization.data(withJSONObject: json) else {
             throw AIServiceError.invalidResponse
         }
-        return try Self.makeDecoder().decode(WorkoutPlan.self, from: jsonData)
+        let plan = try Self.makeDecoder().decode(WorkoutPlan.self, from: jsonData)
+        return GeneratedProgram(plan: plan, report: Self.decodeOptional(ProgramReport.self, from: json["programReport"]))
+    }
+
+    /// Variety, avoided exercises and history ride along with generation and
+    /// plan edits. Sorted and capped to the server's bounds.
+    private static func trainingContext(profile: UserProfile, history: TrainingSummary?) throws -> [String: Any] {
+        var context: [String: Any] = [
+            "trainingVariety": profile.effectiveTrainingVariety.rawValue,
+            "avoidedExerciseIds": Array(profile.avoidedExerciseIds.sorted().prefix(100))
+        ]
+        if let history {
+            context["performanceSummary"] = try jsonObject(from: history)
+        }
+        return context
+    }
+
+    /// Calls with the training context; if the server rejects the request as
+    /// invalid (a functions deploy older than this app, whose strict schema
+    /// doesn't know the new fields), retries once without it so generation
+    /// and edits keep working — just without the history.
+    private func callWithContextFallback(_ name: String, base: [String: Any], context: [String: Any]) async throws -> Any {
+        let callable = functions.httpsCallable(name)
+        callable.timeoutInterval = 180
+        do {
+            return try await callable.call(base.merging(context) { current, _ in current }).data
+        } catch {
+            let ns = error as NSError
+            guard !context.isEmpty,
+                  ns.domain.lowercased().contains("functions"),
+                  ns.code == FunctionsErrorCode.invalidArgument.rawValue else { throw error }
+            // Expected only until the functions deploy; after it, this
+            // firing means the summary itself was rejected and history is
+            // being silently dropped.
+            betaEvents.log("ai_context_fallback", ["function": name])
+            return try await callable.call(base).data
+        }
+    }
+
+    private static func decodeOptional<T: Decodable>(_ type: T.Type, from value: Any?) -> T? {
+        guard let value, !(value is NSNull),
+              let data = try? JSONSerialization.data(withJSONObject: value) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
     }
 
     /// Asks the AI to modify an existing plan (scope .plan, permanent) or a
@@ -73,7 +133,8 @@ final class AIService {
         plan: WorkoutPlan?,
         workout: WorkoutTemplate?,
         profile: UserProfile,
-        source: AIModifySource
+        source: AIModifySource,
+        history: TrainingSummary? = nil
     ) async throws -> AIWorkoutModification {
         isGenerating = true
         defer { isGenerating = false }
@@ -88,7 +149,8 @@ final class AIService {
         let startedAt = Date()
         do {
             let modification = try await requestModification(
-                scope: scope, instruction: instruction, plan: plan, workout: workout, profile: profile
+                scope: scope, instruction: instruction, plan: plan, workout: workout,
+                profile: profile, history: history
             )
             var props = eventProps
             props["outcome"] = "success"
@@ -125,7 +187,8 @@ final class AIService {
         instruction: String,
         plan: WorkoutPlan?,
         workout: WorkoutTemplate?,
-        profile: UserProfile
+        profile: UserProfile,
+        history: TrainingSummary?
     ) async throws -> AIWorkoutModification {
         var data: [String: Any] = [
             "scope": scope.rawValue,
@@ -141,10 +204,9 @@ final class AIService {
             data["workout"] = try Self.jsonObject(from: workout)
         }
 
-        let callable = functions.httpsCallable("modifyWorkout")
-        callable.timeoutInterval = 180
-        let result = try await callable.call(data)
-        guard let json = result.data as? [String: Any],
+        let context = try Self.trainingContext(profile: profile, history: history)
+        let result = try await callWithContextFallback("modifyWorkout", base: data, context: context)
+        guard let json = result as? [String: Any],
               let changeSummary = json["changeSummary"] as? String else {
             throw AIServiceError.invalidResponse
         }
@@ -162,7 +224,12 @@ final class AIService {
         guard modifiedPlan != nil || modifiedWorkout != nil else {
             throw AIServiceError.invalidResponse
         }
-        return AIWorkoutModification(changeSummary: changeSummary, plan: modifiedPlan, workout: modifiedWorkout)
+        return AIWorkoutModification(
+            changeSummary: changeSummary,
+            plan: modifiedPlan,
+            workout: modifiedWorkout,
+            report: Self.decodeOptional(PlanChangeReport.self, from: json["changeReport"])
+        )
     }
 
     /// Weekly check-in over a pre-built summary of the last two weeks.

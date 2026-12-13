@@ -8,6 +8,8 @@ struct TemplateBrowserView: View {
     @State private var showingAIConsent = false
     @State private var pendingTemplate: TemplateType?
     @State private var lastAttemptedTemplate: TemplateType?
+    /// Why the new program looks the way it does; shown once it's saved.
+    @State private var programNotes: String?
 
     var body: some View {
         List {
@@ -66,6 +68,14 @@ struct TemplateBrowserView: View {
         } message: {
             Text(errorMessage ?? "")
         }
+        .alert("Your New Program Is Ready", isPresented: Binding(
+            get: { programNotes != nil },
+            set: { if !$0 { programNotes = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(programNotes ?? "")
+        }
         .sheet(isPresented: $showingAIConsent) {
             AIConsentSheet(
                 onAccept: {
@@ -116,14 +126,41 @@ struct TemplateBrowserView: View {
         isGenerating = true
         Task {
             do {
-                var plan = try await dependencies.aiService.generateWorkoutPlan(profile: profile, templateType: template)
+                // History lets the new program keep what worked in the last
+                // one and follow the variety preference; nil for a new lifter.
+                let history = await TrainingHistoryLoader.load(
+                    workoutService: dependencies.workoutService,
+                    exerciseService: dependencies.exerciseService,
+                    userId: userId,
+                    profile: profile,
+                    currentPlanId: nil
+                )
+                let program = try await dependencies.aiService.generateProgram(
+                    profile: profile,
+                    templateType: template,
+                    history: history
+                )
+                var plan = program.plan
                 plan.userId = userId
                 plan.isActive = true
                 try await dependencies.workoutService.savePlan(plan)
+                programNotes = Self.programNotesMessage(program.report)
             } catch {
                 errorMessage = error.localizedDescription
             }
             isGenerating = false
         }
+    }
+
+    /// "Kept 8 exercises from your last program, 5 new." plus the reasons.
+    /// Nil when there's nothing to say, so no alert appears.
+    static func programNotesMessage(_ report: ProgramReport?) -> String? {
+        guard let report else { return nil }
+        var lines: [String] = []
+        if let kept = report.keptFromPrevious, let fresh = report.newExercises {
+            lines.append("Kept \(kept) \(kept == 1 ? "exercise" : "exercises") from your last program, \(fresh) new.")
+        }
+        lines += report.highlights
+        return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
     }
 }

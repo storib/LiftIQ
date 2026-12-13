@@ -20,6 +20,7 @@ struct ProfileView: View {
     @AppStorage(WorkoutPreferences.logRPEKey) private var logRPE = false
     /// 0 means "never ask" — the switch-it-up checkpoint is opt-in.
     @State private var programRefreshWeeks: Int = 0
+    @State private var trainingVariety: TrainingVariety = .balanced
 
     var body: some View {
         List {
@@ -97,6 +98,11 @@ struct ProfileView: View {
                         }
                     }
                     Toggle("Log RPE", isOn: $logRPE)
+                    Picker("Program Variety", selection: $trainingVariety) {
+                        ForEach(TrainingVariety.allCases) { variety in
+                            Text(variety.displayName).tag(variety)
+                        }
+                    }
                     Toggle("Long Workout Reminder", isOn: $sessionReminderEnabled)
                     Toggle("Show Workout on Lock Screen", isOn: $liveActivityEnabled)
                     if restAlertsDenied {
@@ -187,6 +193,7 @@ struct ProfileView: View {
                 defaultRestSeconds = profile.effectiveDefaultRestSeconds
                 customRestEnabled = profile.defaultRestSeconds != nil
                 programRefreshWeeks = profile.programRefreshWeeks ?? 0
+                trainingVariety = profile.effectiveTrainingVariety
             }
         }
         .task {
@@ -210,6 +217,9 @@ struct ProfileView: View {
         }
         .onChange(of: programRefreshWeeks) { _, weeks in
             Task { await persistProgramRefresh(weeks) }
+        }
+        .onChange(of: trainingVariety) { _, variety in
+            Task { await persistTrainingVariety(variety) }
         }
         .onChange(of: customRestEnabled) { _, enabled in
             // Toggling is a deliberate action — persist immediately rather
@@ -309,6 +319,7 @@ struct ProfileView: View {
         var text = customRestEnabled
             ? "Your rest duration applies to every exercise, overriding the rest times in your program."
             : "Rest follows your program's per-exercise values, with 60s when an exercise doesn't specify one."
+        text += " Program variety: \(trainingVariety.explanation)"
         if sessionReminderEnabled {
             text += " The reminder asks whether you're still training two hours into a workout, in case you forgot to finish it."
         }
@@ -360,6 +371,21 @@ struct ProfileView: View {
         } catch {
             settingsError = "That setting couldn't be saved. Check your connection and try again."
             programRefreshWeeks = dependencies.authService.currentUser?.profile.programRefreshWeeks ?? 0
+        }
+    }
+
+    /// Stores the variety preference new blocks and programs follow. Picking
+    /// Balanced on a profile that never chose stays a no-op (nil already
+    /// means Balanced).
+    private func persistTrainingVariety(_ variety: TrainingVariety) async {
+        guard var profile = dependencies.authService.currentUser?.profile,
+              profile.effectiveTrainingVariety != variety else { return }
+        profile.trainingVariety = variety
+        do {
+            try await dependencies.authService.updateProfile(profile)
+        } catch {
+            settingsError = "That setting couldn't be saved. Check your connection and try again."
+            trainingVariety = dependencies.authService.currentUser?.profile.effectiveTrainingVariety ?? .balanced
         }
     }
 
