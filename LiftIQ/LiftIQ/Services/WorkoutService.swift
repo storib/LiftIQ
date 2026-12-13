@@ -204,6 +204,26 @@ final class WorkoutService {
         }
         return logs
     }
+
+    /// Same single bounded fetch as `getRecentExerciseLogs`, but each slot
+    /// reads only its own history (`SlotHistory`), so a heavy day and a
+    /// volume day of one lift never feed each other's suggestions. When two
+    /// slots of a session hold the same exercise, the first one wins the key.
+    func getRecentSlotLogs(
+        userId: String,
+        slots: [SlotHistory.Slot],
+        plan: SlotHistory.PlanShape,
+        excludingSessionId: String? = nil,
+        limit: Int = 5
+    ) async throws -> [String: SlotHistory.Lookup] {
+        let sessions = try await sessionRepository.getSessions(userId: userId, limit: 100)
+            .filter { $0.id != excludingSessionId && $0.status == .completed }
+        var result: [String: SlotHistory.Lookup] = [:]
+        for slot in slots where result[slot.exerciseId] == nil {
+            result[slot.exerciseId] = SlotHistory.lookup(for: slot, in: sessions, plan: plan, limit: limit)
+        }
+        return result
+    }
 }
 
 enum WorkoutServiceError: LocalizedError {
