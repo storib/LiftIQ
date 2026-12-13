@@ -13,7 +13,7 @@ enum HealthKitError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .sharingAuthorizationDenied:
-            return "Health access was declined. To sync workouts, allow LiftIQ in the Health app under Sharing → Apps."
+            return "Health access was declined. To sync workouts, allow Hexbar in the Health app under Sharing → Apps."
         case .sharingNotAuthorized:
             return "Workout sharing to Apple Health isn't authorized."
         case .invalidWorkoutBounds:
