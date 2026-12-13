@@ -122,13 +122,13 @@ struct ProfileView: View {
                 } header: {
                     Text("Apple Health")
                 } footer: {
-                    Text("Sync saves completed LiftIQ workouts. Activity access shows workouts shared with Apple Health by connected apps, including Oura and iHealth, and stays on this device.")
+                    Text("Sync saves completed Hexbar workouts. Activity access shows workouts shared with Apple Health by connected apps, including Oura and iHealth, and stays on this device.")
                 }
             }
 
             Section("Data & Privacy") {
                 Toggle("Share Anonymous Beta Usage", isOn: $betaEventsEnabled)
-                Text("Counts of taps and workouts, stored in LiftIQ's own database to improve the beta. Never sent to Anthropic.")
+                Text("Counts of taps and workouts, stored in Hexbar's own database to improve the beta. Never sent to Anthropic.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
