@@ -247,7 +247,7 @@ final class WarmUpAndBodyweightTests: XCTestCase {
                 completedAt: Date()
             )
         }
-        vm.previousLogs["bench-press"] = ExerciseLog(
+        vm.previousLogs[vm.historyKey(for: vm.session.exerciseLogs[0])] = ExerciseLog(
             id: "prev-log",
             sessionId: "prev-session",
             exerciseId: "bench-press",

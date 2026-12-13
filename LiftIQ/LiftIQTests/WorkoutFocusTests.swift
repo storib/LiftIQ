@@ -130,8 +130,10 @@ final class WorkoutFocusTests: XCTestCase {
     }
 
     func testStepSizesAndSetResults() {
-        XCTAssertEqual(WorkoutFocus.weightStep(for: .imperial), 5)
-        XCTAssertEqual(WorkoutFocus.weightStep(for: .metric), 2.5)
+        XCTAssertEqual(WorkoutFocus.weightStep(incrementKg: 2.5, unit: .imperial), 5)
+        XCTAssertEqual(WorkoutFocus.weightStep(incrementKg: 2.5, unit: .metric), 2.5)
+        XCTAssertEqual(WorkoutFocus.weightStep(incrementKg: 1.25, unit: .metric), 1.25)
+        XCTAssertEqual(WorkoutFocus.weightStep(incrementKg: UnitConversionService.convertToKg(2.5, from: .imperial), unit: .imperial), 2.5)
         XCTAssertEqual(WorkoutFocus.stepped(2.5, by: -5), 0, "never below zero")
         XCTAssertEqual(WorkoutFocus.setResult(value: 11, min: 8, max: 10), .aboveRange)
         XCTAssertEqual(WorkoutFocus.setResult(value: 10, min: 8, max: 10), .topOfRange)

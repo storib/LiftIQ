@@ -247,7 +247,7 @@ struct ExerciseCardView: View {
             : (typed.reps.isEmpty ? ghost.reps : typed.reps)
         // Future working sets show the target range rather than one number.
         if state == .upcoming, setLog.setType == .working,
-           let range = viewModel.prescribedRange(forExerciseId: exerciseLog?.exerciseId ?? ""),
+           let range = exerciseLog.flatMap({ viewModel.prescribedRange(for: $0) }),
            typed.reps.isEmpty, typed.duration.isEmpty {
             let span = range.min == range.max ? "\(range.min)" : "\(range.min)\u{2013}\(range.max)"
             return trackingMode.tracksTime ? "\(span)s" : span
