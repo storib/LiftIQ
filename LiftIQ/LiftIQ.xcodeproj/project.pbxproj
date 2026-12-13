@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		012CD885301D303D11B62C78 /* SlotHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14311A46AAC3A0AFFC41F692 /* SlotHistory.swift */; };
+		29B3D1D5E690D679BA9F7FD6 /* Readiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7300E21207072C05304D50AF /* Readiness.swift */; };
 		026C1E94AE0D7A2819FEAAB1 /* AdaptPreviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61FB09BCCC25CBE53AA0E68E /* AdaptPreviewSheet.swift */; };
 		04EEB988ABE794F6FA54DA9B /* LoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D0A795D08254815C4A6916 /* LoadingView.swift */; };
 		064FA7DEB76B64AFED51E1D0 /* Double+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304780F3675E3BC6A553B215 /* Double+Extensions.swift */; };
@@ -145,6 +146,7 @@
 		B586F500AD923315D9B6E42C /* LiftIQApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C4EE8799CD8C8349AD453A1 /* LiftIQApp.swift */; };
 		B5E415FBFC7FD002308FBB03 /* PersonalRecord.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF71BCDB13EDC2CC55E5A385 /* PersonalRecord.swift */; };
 		B602EE4D5D7EB0ACEC47418A /* SlotHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17C40B5935CEB3AE24DD588B /* SlotHistoryTests.swift */; };
+		CD4A4792497961188E2056EF /* ReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55DCA024EECF5F6BA9A8EC22 /* ReadinessTests.swift */; };
 		B8B95705164B11242721FAC2 /* TrainingSummaryBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F03FD7E110C5350BF30EDE4 /* TrainingSummaryBuilder.swift */; };
 		B9AAB218BEA1FDA6F3087D5B /* EditEquipmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA8DDB6CD76918493EDDDE8 /* EditEquipmentView.swift */; };
 		BB6F5AA2836A3FD124C5EF2E /* WorkoutHistoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 697E25D5F4131398D3C99263 /* WorkoutHistoryViewModel.swift */; };
@@ -254,9 +256,11 @@
 		10F1AECA4C518F460EED8BB7 /* MuscleGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuscleGroup.swift; sourceTree = "<group>"; };
 		11AE0F881620220A58454B5B /* WorkoutPlanDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutPlanDetailView.swift; sourceTree = "<group>"; };
 		14311A46AAC3A0AFFC41F692 /* SlotHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlotHistory.swift; sourceTree = "<group>"; };
+		7300E21207072C05304D50AF /* Readiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Readiness.swift; sourceTree = "<group>"; };
 		149774B3E81C67F2E94CFDB6 /* WorkoutLiveActivityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivityController.swift; sourceTree = "<group>"; };
 		16DA6AADCFE56164F4EDD20E /* ProgressOverviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressOverviewTests.swift; sourceTree = "<group>"; };
 		17C40B5935CEB3AE24DD588B /* SlotHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlotHistoryTests.swift; sourceTree = "<group>"; };
+		55DCA024EECF5F6BA9A8EC22 /* ReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadinessTests.swift; sourceTree = "<group>"; };
 		19CC40B3CB4977949FE622C3 /* ServiceFakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceFakes.swift; sourceTree = "<group>"; };
 		1B5B244AA15F9EBF05899A0B /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
 		1C939458111A5D3F49650678 /* WorkoutRecommendationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutRecommendationTests.swift; sourceTree = "<group>"; };
@@ -551,6 +555,7 @@
 				A38E93C38C9FA10EDF249BDA /* ProgramRefresh.swift */,
 				F337B6B89327588807F14FC1 /* ProgressOverview.swift */,
 				14311A46AAC3A0AFFC41F692 /* SlotHistory.swift */,
+				7300E21207072C05304D50AF /* Readiness.swift */,
 				C9DB8C1F80E548101237059D /* SoundEffects.swift */,
 				4DCAB2A5E5415F3E7443FDCC /* StrengthTrend.swift */,
 				6126D727C03BA92A790B2A97 /* TodayPlan.swift */,
@@ -772,6 +777,7 @@
 				51A4540B60D90DB4CB23993B /* RestTimerControllerTests.swift */,
 				19CC40B3CB4977949FE622C3 /* ServiceFakes.swift */,
 				17C40B5935CEB3AE24DD588B /* SlotHistoryTests.swift */,
+				55DCA024EECF5F6BA9A8EC22 /* ReadinessTests.swift */,
 				BC4DE600EE2CFC2648B0FAE4 /* StrengthTrendTests.swift */,
 				407A52C83740B925B0DFAD13 /* TodayPlanTests.swift */,
 				3BB0820588DD11ECDF16CBF5 /* TrackingModeTests.swift */,
@@ -1198,6 +1204,7 @@
 				D8C56CB069C112E4F4395C57 /* SignUpView.swift in Sources */,
 				3E0DD3EC403587B8D3DB41FD /* SignUpViewModel.swift in Sources */,
 				012CD885301D303D11B62C78 /* SlotHistory.swift in Sources */,
+				29B3D1D5E690D679BA9F7FD6 /* Readiness.swift in Sources */,
 				404233436B5AEE5FB017D3E7 /* SoundEffects.swift in Sources */,
 				5A122FE3900B03E8E9B701F2 /* StrengthTrend.swift in Sources */,
 				59E9B28DF8867F77385AA3D6 /* TemplateBrowserView.swift in Sources */,
@@ -1267,6 +1274,7 @@
 				507C10F20F06D78F6C4A1F46 /* RestTimerControllerTests.swift in Sources */,
 				747EB766CFE765F8BA5955A1 /* ServiceFakes.swift in Sources */,
 				B602EE4D5D7EB0ACEC47418A /* SlotHistoryTests.swift in Sources */,
+				CD4A4792497961188E2056EF /* ReadinessTests.swift in Sources */,
 				C8A04FDEB3C39FB283B4CFC1 /* StrengthTrendTests.swift in Sources */,
 				46AB79858F604FD091357A71 /* TodayPlanTests.swift in Sources */,
 				12B80A56D1575D4E80B7F2BA /* TrackingModeTests.swift in Sources */,

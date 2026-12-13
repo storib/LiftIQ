@@ -1176,12 +1176,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             }
             // Recompute the suggestion for just this slot
             if let planned = plannedExercise(for: swappedLog), !recent.isEmpty,
-               let suggestion = progressionService.suggest(
-                   for: planned,
-                   previousLogs: recent,
-                   exerciseInfo: exerciseDetails[newExercise.id],
-                   increments: weightIncrements
-               ) {
+               let suggestion = todaysSuggestion(for: planned, previousLogs: recent, exerciseId: newExercise.id) {
                 progressionSuggestions[key] = suggestion
             }
         } catch {}
@@ -1792,15 +1787,32 @@ final class WorkoutExecutionViewModel: Identifiable {
             guard progressionSuggestions[key] == nil,
                   let logs = recentLogs[key], !logs.isEmpty,
                   let planned = plannedExercise(for: log) else { continue }
-            if let suggestion = progressionService.suggest(
-                for: planned,
-                previousLogs: logs,
-                exerciseInfo: exerciseDetails[log.exerciseId],
-                increments: weightIncrements
-            ) {
+            if let suggestion = todaysSuggestion(for: planned, previousLogs: logs, exerciseId: log.exerciseId) {
                 progressionSuggestions[key] = suggestion
             }
         }
+    }
+
+    /// The slot's progression suggestion with today's readiness on top: on
+    /// a rough day nothing goes up and a very rough one runs ~10% light
+    /// (`Readiness.adjusted`). Read from the session, so resume keeps it.
+    private func todaysSuggestion(
+        for planned: PlannedExercise,
+        previousLogs: [ExerciseLog],
+        exerciseId: String
+    ) -> ProgressionSuggestion? {
+        guard let suggestion = progressionService.suggest(
+            for: planned,
+            previousLogs: previousLogs,
+            exerciseInfo: exerciseDetails[exerciseId],
+            increments: weightIncrements
+        ) else { return nil }
+        return Readiness.adjusted(
+            suggestion,
+            level: session.readinessLevel,
+            exercise: exerciseDetails[exerciseId],
+            increments: weightIncrements
+        )
     }
 
     /// The first planned exercise for `exerciseId`. When the exercise fills
@@ -2505,6 +2517,12 @@ final class WorkoutExecutionViewModel: Identifiable {
             return "\(sessions) sessions at \(weight(stuckKg)). Try **\(target)** and build back up."
         case .newRepRange(let previousTopKg, let previousReps):
             return "New rep range. \(previousReps) at \(weight(previousTopKg)) last time, so start at **\(target)** for \(s.suggestedRepsMin)-\(s.suggestedRepsMax)."
+        case .easyDay(_, let lighter):
+            let span = s.suggestedRepsMin == s.suggestedRepsMax ? "\(s.suggestedRepsMax)" : "\(s.suggestedRepsMin)-\(s.suggestedRepsMax)"
+            if lighter {
+                return "Rough day, so **\(target)** for \(span), about \(Readiness.roughLoadPercent)% light. Clean reps, then go home."
+            }
+            return "Easy day. **\(target)** for \(span), nothing to prove."
         }
     }
 

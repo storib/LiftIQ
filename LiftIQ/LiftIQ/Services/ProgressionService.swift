@@ -32,6 +32,10 @@ enum ProgressionReason: Equatable {
     /// nothing about the new range, so the suggestion is re-derived from the
     /// estimated max. `previousReps` were done at `previousTopKg`.
     case newRepRange(previousTopKg: Double, previousReps: Int)
+    /// The lifter reported a rough day (`Readiness.adjusted`): no weight
+    /// goes up from `anchorKg`, and `lighter` means ~10% came off it.
+    /// Never produced by the service itself.
+    case easyDay(anchorKg: Double, lighter: Bool)
 }
 
 extension ProgressionReason {
@@ -46,6 +50,7 @@ extension ProgressionReason {
         case .bodyweight: return "bodyweight"
         case .hold: return "hold"
         case .newRepRange: return "newRepRange"
+        case .easyDay: return "easyDay"
         }
     }
 }

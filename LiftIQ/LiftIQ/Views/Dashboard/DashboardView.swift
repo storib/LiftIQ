@@ -63,6 +63,10 @@ struct DashboardView: View {
         case .shortOnTime: return "Adjusted to ~\(adapted.minutesAfter) min · \(changes)"
         case .equipmentBusy: return "Adjusted for busy equipment · \(changes)"
         case .differentGym: return "Adjusted for a different gym · \(changes)"
+        case .readiness:
+            return adapted.record.readiness?.level == .rough
+                ? "Rough day · lighter, \(changes)"
+                : "Easy day · no increases, \(changes)"
         }
     }
 
@@ -489,7 +493,7 @@ struct DashboardView: View {
     /// up is in accent with an up arrow.
     private func exerciseList(_ workout: WorkoutTemplate) -> some View {
         let planned = workout.exerciseGroups.flatMap(\.exercises)
-        let weights = TodayPlan.suggestedWeights(in: viewModel.slotSuggestions, dayId: workout.id)
+        let weights = TodayPlan.suggestedWeights(in: viewModel.todaysSlotSuggestions, dayId: workout.id)
         let increased = Set(viewModel.todaysIncreases.map(\.planned.id))
         // In a deload week todaysIncreases is empty, so nothing is arrowed.
         return VStack(spacing: 0) {
@@ -538,6 +542,8 @@ struct DashboardView: View {
                                 detail: "Swap in something that works the same muscles") { pickAdapt(.equipmentBusy) }
                     HexSheetRow(title: "Somewhere else", systemImage: "mappin.and.ellipse",
                                 detail: "Fit today to another gym's equipment") { pickAdapt(.differentGym) }
+                    HexSheetRow(title: "Feeling beat up", systemImage: "battery.25percent",
+                                detail: "Three quick questions, then an easier day") { pickAdapt(.readiness) }
                 }
                 if let plan, plan.workouts.count > 1 {
                     SectionLabel("Change day")

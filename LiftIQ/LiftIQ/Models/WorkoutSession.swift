@@ -197,6 +197,19 @@ extension WorkoutSession {
         exerciseLogs.flatMap(\.sets).compactMap(\.completedAt).max()
     }
 
+    /// The lifter took work away for a rough day. Still a real session
+    /// (streaks, blocks, PRs), but `SlotHistory` skips it as progression
+    /// input: lighter, shorter work says nothing about what's next.
+    var isReadinessAdjusted: Bool {
+        adaptation?.kind == .readiness && (adaptation?.readiness?.level ?? .ready) > .ready
+    }
+
+    /// The readiness level this session runs at; `.ready` when unadjusted.
+    var readinessLevel: ReadinessLevel {
+        guard adaptation?.kind == .readiness else { return .ready }
+        return adaptation?.readiness?.level ?? .ready
+    }
+
     /// An in-progress session older than the stale threshold — almost
     /// certainly one the lifter forgot to finish.
     func isLikelyForgotten(at now: Date = Date()) -> Bool {

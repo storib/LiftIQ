@@ -13,18 +13,39 @@ final class DashboardViewModel {
     /// What Start Workout runs: the adaptation when it matches today's
     /// recommended day, else the plan's template.
     var effectiveTodayWorkout: WorkoutTemplate? {
-        if let adaptedWorkout, adaptedWorkout.sourceTemplateId == todayWorkout?.id, adaptedWorkout.planId == activePlanId {
-            return adaptedWorkout.template
-        }
-        return todayWorkout
+        currentAdaptation?.template ?? todayWorkout
+    }
+
+    /// The accepted adaptation, while it still belongs to today's day.
+    private var currentAdaptation: AdaptedWorkout? {
+        guard let adaptedWorkout, adaptedWorkout.sourceTemplateId == todayWorkout?.id,
+              adaptedWorkout.planId == activePlanId else { return nil }
+        return adaptedWorkout
+    }
+
+    /// `.ready` unless the lifter accepted a "feeling beat up" adjustment.
+    var todaysReadinessLevel: ReadinessLevel {
+        guard let record = currentAdaptation?.record, record.kind == .readiness else { return .ready }
+        return record.readiness?.level ?? .ready
+    }
+
+    /// Suggestions as Today prints them. On an easy day these are the
+    /// workout screen's numbers (`Readiness.adjusted`): nothing goes up,
+    /// and a rough day is ~10% light.
+    var todaysSlotSuggestions: [PlanSlotSuggestion] {
+        Readiness.adjusted(
+            slotSuggestions, level: todaysReadinessLevel,
+            exercises: suggestionExercises, increments: suggestionIncrements
+        )
     }
 
     /// Lifts going up today on the recommended day, in plan order. None in
     /// a deload week: ProgressionService doesn't know about deloads, and
-    /// Today must not celebrate an increase the plan says to skip.
+    /// Today must not celebrate an increase the plan says to skip. None on
+    /// an easy day either: readiness turns every increase into a hold.
     var todaysIncreases: [PlanSlotSuggestion] {
         if isDeloadWeek { return [] }
-        return TodayPlan.increases(in: slotSuggestions, dayId: todayWorkout?.id)
+        return TodayPlan.increases(in: todaysSlotSuggestions, dayId: todayWorkout?.id)
     }
 
     /// The one coach block on Today, by the spec's priority.
@@ -75,6 +96,10 @@ final class DashboardViewModel {
     /// progression service: drives Today's "what changed" coach line and the
     /// exercise preview's up arrows.
     private(set) var slotSuggestions: [PlanSlotSuggestion] = []
+    /// The catalog and increments `slotSuggestions` were computed with, so
+    /// an easy-day adjustment rounds to the same plate steps.
+    private var suggestionExercises: [String: Exercise] = [:]
+    private var suggestionIncrements: WeightIncrements = .standard
     /// Today's one progress highlight (biggest estimated-max gain this block).
     private(set) var progressHighlight: ProgressHighlight?
     var weeklyVolume: Double = 0
@@ -225,6 +250,8 @@ final class DashboardViewModel {
         // as they were rather than reading "nothing stalled" as a recovery.
         if progressionService != nil {
             self.slotSuggestions = slotSuggestions
+            suggestionExercises = exercises
+            suggestionIncrements = profile?.effectiveWeightIncrements ?? .standard
             var names: [String: String] = [:]
             for log in sessions.flatMap(\.exerciseLogs) where names[log.exerciseId] == nil {
                 names[log.exerciseId] = log.exerciseName

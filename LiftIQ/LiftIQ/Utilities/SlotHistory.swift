@@ -97,7 +97,11 @@ enum SlotHistory {
         limit: Int = 5
     ) -> [ExerciseLog] {
         var own: [ExerciseLog] = []
-        for session in sessions.sorted(by: { $0.startedAt > $1.startedAt }) where own.count < limit {
+        // A readiness-adjusted session (a rough day: fewer sets, no
+        // increase, maybe 10% lighter) is never progression input. It would
+        // read as a miss or a light week and pull the next suggestion down.
+        for session in sessions.sorted(by: { $0.startedAt > $1.startedAt })
+        where own.count < limit && !session.isReadinessAdjusted {
             if let log = session.exerciseLogs.first(where: {
                 relation(of: $0, in: session, to: slot, plan: plan) == .sameSlot
             }) {
@@ -138,7 +142,17 @@ enum SlotHistory {
 
     static func lookup(for slot: Slot, in sessions: [WorkoutSession], plan: PlanShape, limit: Int = 5) -> Lookup {
         let logs = recentLogs(for: slot, in: sessions, plan: plan, limit: limit)
-        return Lookup(logs: logs, reference: logs.isEmpty ? referenceLog(for: slot, in: sessions, plan: plan) : nil)
+        guard logs.isEmpty else { return Lookup(logs: logs) }
+        // Only easy days in this slot so far: show the latest as "last
+        // time" rather than calling the lift new, but never progress from it.
+        let easyDay = sessions.sorted(by: { $0.startedAt > $1.startedAt })
+            .filter(\.isReadinessAdjusted)
+            .lazy
+            .compactMap { session in
+                session.exerciseLogs.first { relation(of: $0, in: session, to: slot, plan: plan) == .sameSlot }
+            }
+            .first
+        return Lookup(logs: [], reference: easyDay ?? referenceLog(for: slot, in: sessions, plan: plan))
     }
 
     private static func sameDay(_ session: WorkoutSession, _ slot: Slot) -> Bool {

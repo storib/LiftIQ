@@ -8,6 +8,9 @@ enum WorkoutAdaptationKind: String, Codable, Identifiable {
     case shortOnTime
     case equipmentBusy
     case differentGym
+    /// "Feeling beat up": the readiness check-in took work away. Skipped
+    /// as progression history (`WorkoutSession.isReadinessAdjusted`).
+    case readiness
 
     var id: String { rawValue }
 }
@@ -42,6 +45,9 @@ struct WorkoutAdaptation: Codable, Hashable {
     var changes: [WorkoutChange]
     var usedAI: Bool
     var acceptedAt: Date
+    /// The check-in behind a `.readiness` adaptation; nil for the others
+    /// and for sessions written before readiness existed.
+    var readiness: ReadinessCheckIn? = nil
 }
 
 /// In-memory result of an adaptation, before the lifter accepts it.
