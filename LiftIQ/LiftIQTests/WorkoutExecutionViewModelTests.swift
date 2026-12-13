@@ -491,9 +491,9 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         let vm = makeVM(template: template)
         let priorLog = makePriorLogAtMaxReps(exerciseId: "bench-press", repsMax: 10, weightKg: 60)
 
-        vm.computeSuggestions(recentLogs: ["bench-press": [priorLog]])
+        vm.computeSuggestions(recentLogs: [vm.historyKey(for: vm.session.exerciseLogs[0]): [priorLog]])
 
-        let suggestion = vm.progressionSuggestions["bench-press"]
+        let suggestion = vm.suggestion(forLogAt: 0)
         XCTAssertNotNil(suggestion)
         XCTAssertEqual(suggestion?.suggestedWeight, 62.5) // +2.5 kg barbell increment
         XCTAssertFalse(suggestion?.isStalled ?? true)
@@ -509,9 +509,9 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         let failLog = makePriorLogBelowMin(exerciseId: "bench-press", repsMin: 8)
         let recentLogs = Array(repeating: failLog, count: Constants.stallThreshold)
 
-        vm.computeSuggestions(recentLogs: ["bench-press": recentLogs])
+        vm.computeSuggestions(recentLogs: [vm.historyKey(for: vm.session.exerciseLogs[0]): recentLogs])
 
-        let suggestion = vm.progressionSuggestions["bench-press"]
+        let suggestion = vm.suggestion(forLogAt: 0)
         XCTAssertNotNil(suggestion)
         XCTAssertTrue(suggestion?.isStalled ?? false)
         // The stall response is a back-off probe, not a hold at the stuck
@@ -529,7 +529,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
 
         vm.computeSuggestions(recentLogs: [:])
 
-        XCTAssertNil(vm.progressionSuggestions["bench-press"])
+        XCTAssertNil(vm.suggestion(forLogAt: 0))
     }
 
     func testComputeSuggestionsClearsStaleEntries() {
@@ -603,9 +603,9 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         XCTAssertEqual(workout.startedSessions.map(\.id), [vm.session.id])
         XCTAssertEqual(vm.exerciseDetails["bench-press"]?.name, "Bench Press")
         XCTAssertEqual(vm.session.exerciseLogs[0].exerciseName, "Bench Press")
-        XCTAssertEqual(vm.previousLogs["bench-press"]?.id, prior.id)
+        XCTAssertEqual(vm.previousLog(forLogAt: 0)?.id, prior.id)
         // Suggestion computed from the batched map (all prior sets hit max reps)
-        XCTAssertEqual(vm.progressionSuggestions["bench-press"]?.suggestedWeight, 62.5)
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight, 62.5)
         XCTAssertFalse(vm.isLoading)
         XCTAssertNil(vm.errorMessage)
 
@@ -689,7 +689,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         XCTAssertEqual(vm.groupIndex(for: 0), 0)
         XCTAssertEqual(vm.groupIndex(for: 1), 0)
         // Suggestions work again because plannedExercise() can resolve
-        XCTAssertEqual(vm.progressionSuggestions["ex-a"]?.suggestedWeight, 42.5)
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight, 42.5)
 
         // Superset rest logic works: rest triggers only when the round is done
         vm.completedSetIds.insert(vm.session.exerciseLogs[0].sets[0].id)
@@ -753,7 +753,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         let vm = makeBenchVM(workout: workout)
         defer { vm.stopTimers() }
         vm.unitSystem = .metric
-        vm.previousLogs["bench-press"] = makePriorLogAtMaxReps(
+        vm.previousLogs[vm.historyKey(for: vm.session.exerciseLogs[0])] = makePriorLogAtMaxReps(
             exerciseId: "bench-press", repsMax: 10, weightKg: 60
         )
         // Inputs deliberately left empty: placeholders read "repeat last time".
@@ -780,7 +780,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         let vm = makeBenchVM(workout: workout)
         defer { vm.stopTimers() }
         vm.unitSystem = .metric
-        vm.previousLogs["bench-press"] = makePriorLogAtMaxReps(
+        vm.previousLogs[vm.historyKey(for: vm.session.exerciseLogs[0])] = makePriorLogAtMaxReps(
             exerciseId: "bench-press", repsMax: 10, weightKg: 60
         )
         XCTAssertEqual(vm.session.exerciseLogs[0].sets[0].setType, .warmUp)
@@ -1260,7 +1260,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         XCTAssertEqual(added.sessionId, vm.session.id)
         XCTAssertEqual(added.sets.count { $0.setType == .working }, 3)
         // History ghost and progression state arrived for the new exercise.
-        XCTAssertNotNil(vm.previousLogs["incline-press"])
+        XCTAssertNotNil(vm.previousLog(forLogAt: 1))
         XCTAssertNotNil(vm.exerciseDetails["incline-press"])
         // The suggestion (40 kg + 2.5 bump) lands in the ghost layer; the
         // editable field itself stays empty so the user never has to delete
@@ -1384,8 +1384,8 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         workout.recentLogsByExerciseId["bench-press"] = [recent]
         let vm = makeBenchVM(sets: 3, workout: workout)
         defer { vm.stopTimers() }
-        vm.computeSuggestions(recentLogs: ["bench-press": [recent]])
-        XCTAssertEqual(vm.progressionSuggestions["bench-press"]?.suggestedWeight, 42.5)
+        vm.computeSuggestions(recentLogs: [vm.historyKey(for: vm.session.exerciseLogs[0]): [recent]])
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight, 42.5)
 
         var planned = makePlanned(id: "p1", exerciseId: "bench-press", sets: 3)
         planned.repsMax = 12
@@ -1399,8 +1399,8 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         ])
         await vm.applyModifiedWorkout(modified)
 
-        XCTAssertEqual(vm.progressionSuggestions["bench-press"]?.suggestedWeight, 40)
-        XCTAssertEqual(vm.progressionSuggestions["bench-press"]?.suggestedRepsMax, 12)
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight, 40)
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedRepsMax, 12)
         XCTAssertEqual(workout.recentLogsRequests.last?.exerciseIds, ["bench-press"])
     }
 
@@ -1488,7 +1488,7 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
             s.reps = 10
             return s
         }
-        vm.previousLogs["bench-press"] = prevLog
+        vm.previousLogs[vm.historyKey(for: vm.session.exerciseLogs[0])] = prevLog
 
         await vm.completeSet(exerciseLogIndex: 0, setIndex: 2)
 

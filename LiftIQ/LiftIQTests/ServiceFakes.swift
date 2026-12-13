@@ -199,15 +199,20 @@ final class FakeWorkoutService: WorkoutServicing {
         slotLogsRequests.append((slots, plan))
         recentLogsRequests.append((userId, Set(slots.map(\.exerciseId)), excludingSessionId, limit))
         if let recentLogsError { throw recentLogsError }
+        var result: [String: SlotHistory.Lookup] = [:]
         guard slotHistoryFromSessions else {
-            let ids = Set(slots.map(\.exerciseId))
-            return recentLogsByExerciseId.filter { ids.contains($0.key) }
-                .mapValues { SlotHistory.Lookup(logs: Array($0.prefix(limit))) }
+            // Slot-free: every slot of an exercise reads that exercise's
+            // seeded logs, under the slot's own key.
+            for slot in slots where result[slot.key] == nil {
+                if let logs = recentLogsByExerciseId[slot.exerciseId] {
+                    result[slot.key] = SlotHistory.Lookup(logs: Array(logs.prefix(limit)))
+                }
+            }
+            return result
         }
         let history = recentSessions.filter { $0.id != excludingSessionId && $0.status == .completed }
-        var result: [String: SlotHistory.Lookup] = [:]
-        for slot in slots where result[slot.exerciseId] == nil {
-            result[slot.exerciseId] = SlotHistory.lookup(for: slot, in: history, plan: plan, limit: limit)
+        for slot in slots where result[slot.key] == nil {
+            result[slot.key] = SlotHistory.lookup(for: slot, in: history, plan: plan, limit: limit)
         }
         return result
     }

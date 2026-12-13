@@ -143,8 +143,8 @@ final class SlotHistoryTests: XCTestCase {
 
         await vm.start(userUnitSystem: .metric)
 
-        XCTAssertNil(vm.previousLogs["bench"], "no 'last time 100 x 5' on the volume day")
-        XCTAssertNil(vm.progressionSuggestions["bench"])
+        XCTAssertNil(vm.previousLog(forLogAt: 0), "no 'last time 100 x 5' on the volume day")
+        XCTAssertNil(vm.suggestion(forLogAt: 0))
         XCTAssertEqual(workout.slotLogsRequests.first?.slots.first?.slotId, volume.id)
     }
 
@@ -161,8 +161,8 @@ final class SlotHistoryTests: XCTestCase {
             plan: plan, sessions: sessions, progressionService: ProgressionService(), exercises: [:]
         )
         let todayVolume = try XCTUnwrap(today.first { $0.dayId == "day-1" }?.suggestion)
-        XCTAssertEqual(vm.previousLogs["bench"]?.sessionId, volumeSession.id)
-        XCTAssertEqual(vm.progressionSuggestions["bench"], todayVolume)
+        XCTAssertEqual(vm.previousLog(forLogAt: 0)?.sessionId, volumeSession.id)
+        XCTAssertEqual(vm.suggestion(forLogAt: 0), todayVolume)
         XCTAssertLessThan(todayVolume.suggestedWeight, 100, "graded on 70 kg volume work, not the 100 kg heavy day")
     }
 
@@ -193,8 +193,145 @@ final class SlotHistoryTests: XCTestCase {
 
         await vm.start(userUnitSystem: .metric)
 
-        XCTAssertNil(vm.progressionSuggestions["bench"], "no hold at the heavy weight")
-        XCTAssertNil(vm.previousLogs["bench"], "no pre-filled 100 kg either")
-        XCTAssertEqual(vm.referenceLogs["bench"]?.sessionId, old[0].id, "shown as a reference only")
+        XCTAssertNil(vm.suggestion(forLogAt: 0), "no hold at the heavy weight")
+        XCTAssertNil(vm.previousLog(forLogAt: 0), "no pre-filled 100 kg either")
+        XCTAssertEqual(vm.referenceLog(forLogAt: 0)?.sessionId, old[0].id, "shown as a reference only")
+    }
+
+    // MARK: - One exercise, two slots in one session
+
+    /// Bench twice on one day: a heavy top set 3-5 and a back-off 10-12.
+    private lazy var topSlot = PlannedExercise(
+        id: "slot-combo-top", exerciseId: "bench", order: 1, sets: 3, repsMin: 3, repsMax: 5,
+        rirTarget: nil, rpeTarget: nil, restSeconds: 180, warmUpSets: nil, notes: nil, isOptional: false
+    )
+    private lazy var backOffSlot = PlannedExercise(
+        id: "slot-combo-backoff", exerciseId: "bench", order: 2, sets: 3, repsMin: 10, repsMax: 12,
+        rirTarget: nil, rpeTarget: nil, restSeconds: 90, warmUpSets: nil, notes: nil, isOptional: false
+    )
+    private lazy var comboDay = day("combo", "Bench Day", [topSlot, backOffSlot], number: 1)
+    private lazy var comboPlan: WorkoutPlan = {
+        var p = self.plan
+        p.id = "combo-plan"
+        p.workouts = [comboDay]
+        return p
+    }()
+
+    private func slotLog(sessionId: String, order: Int, exerciseId: String, slotId: String,
+                     weight: Double, reps: [Int], at: Date) -> ExerciseLog {
+        var log = ExerciseLog(
+            id: "\(sessionId)-\(slotId)-\(exerciseId)", sessionId: sessionId, exerciseId: exerciseId,
+            exerciseName: exerciseId, order: order, groupType: .straight,
+            sets: reps.enumerated().map { i, r in
+                SetLog(id: "\(sessionId)-\(slotId)-\(i)", setNumber: i + 1, setType: .working, weightKg: weight,
+                       reps: r, rpe: nil, isPersonalRecord: false, completedAt: at)
+            },
+            notes: nil
+        )
+        log.plannedExerciseId = slotId
+        return log
+    }
+
+    private func comboSession(id: String, daysAgo: Double, logs: (String, Date) -> [ExerciseLog]) -> WorkoutSession {
+        let at = t0.addingTimeInterval(-86_400 * daysAgo)
+        return WorkoutSession(
+            id: id, userId: "u1", planId: "combo-plan", workoutTemplateId: "combo", workoutName: "Bench Day",
+            startedAt: at, completedAt: at.addingTimeInterval(3600), status: .completed, exerciseLogs: logs(id, at),
+            durationSeconds: 3600, notes: nil, mood: nil
+        )
+    }
+
+    /// Last bench day: top set 100 kg x 5,5,5 and back-off 70 kg x 12,12,12.
+    private var lastComboSession: WorkoutSession {
+        comboSession(id: "combo-1", daysAgo: 3) { id, at in
+            [
+                slotLog(sessionId: id, order: 1, exerciseId: "bench", slotId: topSlot.id, weight: 100, reps: [5, 5, 5], at: at),
+                slotLog(sessionId: id, order: 2, exerciseId: "bench", slotId: backOffSlot.id, weight: 70, reps: [12, 12, 12], at: at),
+            ]
+        }
+    }
+
+    private func makeComboVM(_ workout: FakeWorkoutService) -> WorkoutExecutionViewModel {
+        workout.plans = [comboPlan]
+        workout.slotHistoryFromSessions = true
+        return WorkoutExecutionViewModel(
+            template: comboDay, userId: "u1", planId: "combo-plan",
+            workoutService: workout, exerciseService: FakeExerciseService(),
+            progressService: FakeProgressService(), progressionService: ProgressionService()
+        )
+    }
+
+    func testSameExerciseInTwoSlotsGetsTwoSuggestionsFromEachSlotsOwnHistory() async throws {
+        let workout = FakeWorkoutService()
+        let prior = lastComboSession
+        workout.recentSessions = [prior]
+        let vm = makeComboVM(workout)
+        defer { vm.stopTimers() }
+
+        await vm.start(userUnitSystem: .metric)
+
+        XCTAssertEqual(vm.session.exerciseLogs.map(\.exerciseId), ["bench", "bench"])
+        XCTAssertNotEqual(vm.historyKey(for: vm.session.exerciseLogs[0]), vm.historyKey(for: vm.session.exerciseLogs[1]))
+
+        // Each card's "last time" is its own slot's log.
+        XCTAssertEqual(vm.previousLog(forLogAt: 0)?.id, prior.exerciseLogs[0].id)
+        XCTAssertEqual(vm.previousLog(forLogAt: 1)?.id, prior.exerciseLogs[1].id)
+
+        // Each slot is graded on its own sets against its own rep range.
+        let top = try XCTUnwrap(vm.suggestion(forLogAt: 0))
+        let backOff = try XCTUnwrap(vm.suggestion(forLogAt: 1))
+        let service = ProgressionService()
+        XCTAssertEqual(top, service.suggest(for: topSlot, previousLogs: [prior.exerciseLogs[0]], exerciseInfo: nil))
+        XCTAssertEqual(backOff, service.suggest(for: backOffSlot, previousLogs: [prior.exerciseLogs[1]], exerciseInfo: nil))
+        XCTAssertGreaterThan(top.suggestedWeight, 100)
+        XCTAssertLessThan(backOff.suggestedWeight, 80, "the back-off is not graded on the 100 kg top set")
+        XCTAssertEqual(top.suggestedRepsMax, 5)
+        XCTAssertEqual(backOff.suggestedRepsMax, 12)
+
+        // The second slot's prescription is no longer shadowed by the first.
+        XCTAssertEqual(vm.plannedExercise(for: vm.session.exerciseLogs[1])?.id, backOffSlot.id)
+        let backOffWorking = try XCTUnwrap(vm.session.exerciseLogs[1].sets.firstIndex { $0.setType == .working })
+        XCTAssertEqual(vm.targetReps(exerciseLogIndex: 1, setIndex: backOffWorking), 10)
+    }
+
+    func testSwapClearsAndRecomputesOnlyItsOwnSlot() async throws {
+        // An earlier bench day where the back-off slot was already done on
+        // dumbbells at 30 kg.
+        let dbSession = comboSession(id: "combo-0", daysAgo: 10) { id, at in
+            [
+                slotLog(sessionId: id, order: 1, exerciseId: "bench", slotId: topSlot.id, weight: 97.5, reps: [5, 5, 5], at: at),
+                slotLog(sessionId: id, order: 2, exerciseId: "db-bench", slotId: backOffSlot.id, weight: 30, reps: [12, 12, 12], at: at),
+            ]
+        }
+        let workout = FakeWorkoutService()
+        workout.recentSessions = [lastComboSession, dbSession]
+        let vm = makeComboVM(workout)
+        defer { vm.stopTimers() }
+        await vm.start(userUnitSystem: .metric)
+
+        let topBefore = try XCTUnwrap(vm.suggestion(forLogAt: 0))
+        let topPreviousBefore = vm.previousLog(forLogAt: 0)?.id
+        XCTAssertEqual(vm.previousLog(forLogAt: 1)?.exerciseId, "bench")
+
+        let dumbbellBench = Exercise(
+            id: "db-bench", name: "Dumbbell Bench", primaryMuscleGroup: .chest, secondaryMuscleGroups: [],
+            equipment: [.dumbbell], movementPattern: .horizontalPush, difficulty: .beginner,
+            youtubeVideoId: "", instructions: "", tips: [], alternatives: [], isCompound: true, tags: []
+        )
+        vm.swapTargetExerciseLogIndex = 1
+        await vm.swapExercise(newExercise: dumbbellBench)
+
+        // The swapped slot now reads what dumbbell bench did in this slot.
+        XCTAssertEqual(vm.session.exerciseLogs[1].plannedExerciseId, backOffSlot.id)
+        XCTAssertEqual(vm.previousLog(forLogAt: 1)?.exerciseId, "db-bench")
+        let backOff = try XCTUnwrap(vm.suggestion(forLogAt: 1))
+        XCTAssertEqual(backOff.exerciseId, "db-bench")
+        XCTAssertLessThan(backOff.suggestedWeight, 40, "graded on the 30 kg dumbbell sets, not 70 kg barbell")
+        XCTAssertEqual(backOff.suggestedRepsMax, 12, "keeps the slot's 10-12 prescription")
+
+        // The other bench slot is untouched.
+        XCTAssertEqual(vm.session.exerciseLogs[0].exerciseId, "bench")
+        XCTAssertEqual(vm.suggestion(forLogAt: 0), topBefore)
+        XCTAssertEqual(vm.previousLog(forLogAt: 0)?.id, topPreviousBefore)
     }
 }

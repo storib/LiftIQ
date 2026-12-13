@@ -22,6 +22,12 @@ enum SlotHistory {
         var exerciseId: String
         var slotId: String?
         var dayId: String?
+
+        /// What a lookup is keyed by: the plan slot when there is one, else
+        /// the exercise. Two slots of one exercise in a session (a top set
+        /// and a back-off, or the lift twice in a day) get separate entries.
+        /// Matches `WorkoutExecutionViewModel.historyKey(for:)`.
+        var key: String { slotId ?? exerciseId }
     }
 
     /// The slot and day ids of the plan the lookup is for. Empty when the
