@@ -2503,6 +2503,8 @@ final class WorkoutExecutionViewModel: Identifiable {
         case .stall(let stuckKg, let sessions):
             // A back-off probe, not an alarm; the stuck weight stays in view.
             return "\(sessions) sessions at \(weight(stuckKg)). Try **\(target)** and build back up."
+        case .newRepRange(let previousTopKg, let previousReps):
+            return "New rep range. \(previousReps) at \(weight(previousTopKg)) last time, so start at **\(target)** for \(s.suggestedRepsMin)-\(s.suggestedRepsMax)."
         }
     }
 

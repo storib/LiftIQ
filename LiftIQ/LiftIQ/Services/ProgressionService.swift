@@ -27,6 +27,11 @@ enum ProgressionReason: Equatable {
     /// longest working hold last session; `targetSeconds` is what moves the
     /// lifter up (the prescription's ceiling, or 5s past it once reached).
     case hold(bestSeconds: Int, targetSeconds: Int)
+    /// Last session's reps sit far outside today's prescription (the plan's
+    /// rep range changed, e.g. 4-6 to 10-12): the old top weight says
+    /// nothing about the new range, so the suggestion is re-derived from the
+    /// estimated max. `previousReps` were done at `previousTopKg`.
+    case newRepRange(previousTopKg: Double, previousReps: Int)
 }
 
 extension ProgressionReason {
@@ -40,6 +45,7 @@ extension ProgressionReason {
         case .stall: return "stall"
         case .bodyweight: return "bodyweight"
         case .hold: return "hold"
+        case .newRepRange: return "newRepRange"
         }
     }
 }
@@ -125,6 +131,45 @@ final class ProgressionService {
         let bestReps = topReps.max() ?? 0
         let allAboveFloor = topReps.allSatisfy { $0 >= repsMin }
 
+        // A prescription change (4-6 becomes 10-12, or the reverse) leaves the
+        // last top weight meaningless: holding a 5-rep weight for sets of 10
+        // fails every set, and +1 increment on a 20-rep weight for sets of 5
+        // is a warm-up. Re-derive the weight from the estimated max instead.
+        // The gap has to be large — a lifter a rep or two outside the range
+        // is ordinary progression (or a stall) and stays on the paths below.
+        if let rederived = rederivedWeight(
+            topWeight: topWeight, bestReps: bestReps,
+            repsMin: repsMin, repsMax: repsMax, increment: increment
+        ) {
+            // Far below the floor for `stallThreshold` sessions running at the
+            // same weight is a stall, whatever caused it: keep it a stall so
+            // the coach can offer a change, but suggest the lighter of the
+            // back-off and the re-derived weight. (The logs don't record the
+            // prescription they were lifted under, so three heavy sessions
+            // from before a range edit read the same way; applying a coach
+            // suggestion snoozes the edited slot, which covers the common case.)
+            if bestReps < repsMin {
+                let misses = consecutiveFloorMisses(logs: previousLogs, repsMin: repsMin, atWeight: topWeight)
+                let backoff = backoffWeight(from: topWeight, increment: increment)
+                if misses >= Constants.stallThreshold, backoff < topWeight - 0.001 {
+                    return ProgressionSuggestion(
+                        exerciseId: exercise.exerciseId,
+                        suggestedWeight: min(backoff, rederived),
+                        suggestedRepsMin: repsMin,
+                        suggestedRepsMax: repsMax,
+                        reason: .stall(stuckKg: topWeight, sessions: misses)
+                    )
+                }
+            }
+            return ProgressionSuggestion(
+                exerciseId: exercise.exerciseId,
+                suggestedWeight: rederived,
+                suggestedRepsMin: repsMin,
+                suggestedRepsMax: repsMax,
+                reason: .newRepRange(previousTopKg: topWeight, previousReps: bestReps)
+            )
+        }
+
         // A deload or an off week shouldn't drag the suggestion below what the
         // lifter recently handled: floor it at the best recent top-set weight
         // where the rep floor was met. But one light session is a deload; two
@@ -132,7 +177,12 @@ final class ProgressionService {
         // keeps suggesting a weight the lifter has stopped using (beta
         // telemetry: bench suggested at 135 lb for weeks while every session
         // was logged at 115).
-        let provenRecentTop = previousLogs
+        //
+        // Only sessions since the last stall count: after a stall's ~10%
+        // back-off, the weight that stalled (and the proven sessions before
+        // it) must not pull the very next suggestion straight back up to it.
+        let sinceStall = logsSinceLastStall(previousLogs, repsMin: repsMin)
+        let provenRecentTop = sinceStall
             .compactMap { provenTopWeight(in: $0, repsMin: repsMin) }
             .max() ?? 0
         let choseLighter = previousLogs.count >= 2 && previousLogs.prefix(2).allSatisfy {
@@ -197,6 +247,40 @@ final class ProgressionService {
         guard let top = topWorkingWeight(in: log) else { return nil }
         let topSets = sets.filter { $0.weightKg >= top - 0.001 }
         return topSets.contains { $0.reps >= repsMin } ? top : nil
+    }
+
+    /// The weight for today's range when last session's best top set was far
+    /// outside it, else nil. "Far" is 3 or more reps under the floor (5 on
+    /// 8-12: a 5RM held for sets of 8 fails every set), or more than
+    /// max(3, half the ceiling) reps over the ceiling. The weight targets the
+    /// top of the new range from the Epley max, rounded down to a loadable
+    /// increment: Epley overestimates from high-rep sets, and a conservative
+    /// first session leaves room for the normal increase to take over.
+    private func rederivedWeight(
+        topWeight: Double, bestReps: Int, repsMin: Int, repsMax: Int, increment: Double
+    ) -> Double? {
+        guard bestReps > 0, increment > 0 else { return nil }
+        let farBelow = bestReps <= repsMin - 3
+        let farAbove = bestReps >= repsMax + max(3, repsMax / 2)
+        guard farBelow || farAbove else { return nil }
+        let estimatedMax = Epley.estimated1RM(weight: topWeight, reps: bestReps)
+        let target = estimatedMax / (1 + Double(repsMax) / 30)
+        let rounded = (target / increment).rounded(.down) * increment
+        return max(rounded, increment)
+    }
+
+    /// `logs` (newest first) cut at the most recent stall run: a run of
+    /// `Constants.stallThreshold` consecutive floor misses at one top weight.
+    /// Empty when the newest session is itself part of such a run.
+    private func logsSinceLastStall(_ logs: [ExerciseLog], repsMin: Int) -> [ExerciseLog] {
+        for index in logs.indices {
+            guard let top = topWorkingWeight(in: logs[index]) else { continue }
+            let misses = consecutiveFloorMisses(logs: Array(logs[index...]), repsMin: repsMin, atWeight: top)
+            if misses >= Constants.stallThreshold {
+                return Array(logs[..<index])
+            }
+        }
+        return logs
     }
 
     /// Heaviest loaded working set of a session, proven or not.
