@@ -62,7 +62,7 @@ final class SessionReminderScheduler {
             guard let self, generation == self.generation, Self.isEnabled else { return }
             let content = UNMutableNotificationContent()
             content.title = "Still working out?"
-            content.body = "\(workoutName) has been running for 2 hours. Open LiftIQ to finish or discard it."
+            content.body = "\(workoutName) has been running for 2 hours. Open Hexbar to finish or discard it."
             content.sound = .default
             content.userInfo = ["sessionId": sessionId]
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: delay, repeats: false)

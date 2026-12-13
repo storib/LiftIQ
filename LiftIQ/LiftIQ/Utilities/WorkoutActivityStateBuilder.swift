@@ -95,7 +95,7 @@ enum WorkoutActivityStateBuilder {
         guard let current else {
             return WorkoutActivityAttributes.ContentState(
                 exerciseName: "All sets done",
-                setLabel: "Tap Finish in LiftIQ",
+                setLabel: "Tap Finish in Hexbar",
                 nextUpLabel: nil,
                 completedSets: completed,
                 totalSets: totalSets,

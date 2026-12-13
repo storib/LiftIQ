@@ -476,7 +476,7 @@ struct ExerciseCardView: View {
         let rir = planned.rirTarget ?? 2
         return "Start with a weight you could lift about \(planned.repsMin + rir) times, "
             + "so a set of \(planned.repsMin) ends with \(rir)-\(rir + 1) reps left in the tank. "
-            + "LiftIQ remembers it and suggests progressions from here."
+            + "Hexbar remembers it and suggests progressions from here."
     }
 
     private func previousSessionLine(_ prevLog: ExerciseLog) -> some View {
