@@ -331,6 +331,18 @@ describe("dropUnsupportedHighlights", () => {
     expect(dropUnsupportedHighlights(["Thursday runs 17 minutes over."], sources)).toEqual([]);
   });
 
+  it("ignores digits inside ids, UUIDs and timestamps", () => {
+    const plan = {
+      id: "3f2a1c9e-1350-4b7d-8e2f-150000000000",
+      createdAt: "2026-12-13T00:00:00.000Z",
+      workouts: [{ id: "day-135", exerciseGroups: [{ exercises: [{ id: "x150", sets: 3, restSeconds: 90 }] }] }],
+    };
+    expect(dropUnsupportedHighlights(["Bench went from 135 to 150 lb."], [plan])).toEqual([]);
+    expect(dropUnsupportedHighlights(["3 sets with 90 seconds of rest."], [plan])).toEqual([
+      "3 sets with 90 seconds of rest.",
+    ]);
+  });
+
   it("reads thousands separators as one number", () => {
     expect(dropUnsupportedHighlights(["1,200 total reps"], [1200])).toEqual(["1,200 total reps"]);
   });

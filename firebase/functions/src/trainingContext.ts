@@ -97,18 +97,28 @@ export function sanitizeHighlights(lines: readonly string[] | null | undefined):
 }
 
 // Highlights are the model's words shown as facts, so a line quoting a
-// number that appears nowhere in what the model was given (the summary, the
-// plans) or in the server's own counts is dropped rather than shown. Words
+// number that is not a numeric value anywhere in what the model was given
+// (the summary, the plans) or in the server's own counts is dropped rather
+// than shown. Words
 // like "four times" are not caught; digits are. Pure and exported for tests.
 export function dropUnsupportedHighlights(
   lines: readonly string[],
   sources: readonly unknown[],
 ): string[] {
+  // Only real numeric values count: digit runs inside ids, UUIDs and
+  // timestamps would otherwise allow almost any number.
   const allowed = new Set<number>();
-  for (const source of sources) {
-    const text = typeof source === "string" ? source : JSON.stringify(source ?? null);
-    for (const match of text.matchAll(/\d+(?:\.\d+)?/g)) allowed.add(Number(match[0]));
-  }
+  const collect = (value: unknown): void => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      allowed.add(value);
+      allowed.add(Math.round(value));
+    } else if (Array.isArray(value)) {
+      value.forEach(collect);
+    } else if (value && typeof value === "object") {
+      Object.values(value).forEach(collect);
+    }
+  };
+  sources.forEach(collect);
   return lines.filter((line) =>
     [...line.replace(/(\d),(\d{3})/g, "$1$2").matchAll(/\d+(?:\.\d+)?/g)]
       .every((match) => allowed.has(Number(match[0]))),
