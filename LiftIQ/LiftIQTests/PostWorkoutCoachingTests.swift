@@ -37,12 +37,12 @@ final class PostWorkoutCoachingTests: XCTestCase {
         )
     }
 
-    private func sets(_ kg: Double, _ reps: [Int], done: Bool = true) -> [SetLog] {
+    private func sets(_ kg: Double, _ reps: [Int], done: Bool = true, at date: Date? = nil) -> [SetLog] {
         reps.enumerated().map { i, r in
             SetLog(
                 id: UUID().uuidString, setNumber: i + 1, setType: .working,
                 weightKg: done ? kg : 0, reps: done ? r : 0, rpe: nil, isPersonalRecord: false,
-                completedAt: done ? t0 : nil
+                completedAt: done ? (date ?? t0) : nil
             )
         }
     }
@@ -70,7 +70,8 @@ final class PostWorkoutCoachingTests: XCTestCase {
         let plan = plan ?? self.plan([upper, lower])
         let sessions = history + [today]
         let suggestions = DashboardViewModel.currentSuggestions(
-            plan: plan, sessions: sessions, progressionService: ProgressionService(), exercises: [:]
+            plan: plan, sessions: sessions, progressionService: ProgressionService(), exercises: [:],
+            now: today.completedAt
         )
         return PostWorkoutCoaching.make(
             session: today,
@@ -172,6 +173,52 @@ final class PostWorkoutCoachingTests: XCTestCase {
         XCTAssertEqual(next.increaseCount, 1)
     }
 
+    func testALiftBackAfterWeeksAwayHoldsInThePreview() throws {
+        // Squat met its range, but seven weeks ago: Today will hold it
+        // (`.returning`), so the preview must not arrow or count it.
+        let away = t0.addingTimeInterval(-86_400 * 49)
+        let history = [
+            session("h1", day: "lower", at: away, [
+                log("squat", slot: "p-squat", sets(100, [8, 8, 8], at: away), name: "Squat"),
+            ]),
+        ]
+        let today = session("s1", day: "upper", at: t0, [log("bench", slot: "p-bench", sets(60, [10, 10, 10]))])
+        let next = try XCTUnwrap(coaching(today: today, history: history)?.nextSession)
+        let squat = try XCTUnwrap(next.lifts.first)
+        guard case .returning = squat.suggestion?.reason else {
+            return XCTFail("expected returning, got \(String(describing: squat.suggestion?.reason))")
+        }
+        XCTAssertEqual(squat.weightKg, 100)
+        XCTAssertFalse(squat.isIncrease)
+        XCTAssertEqual(next.increaseCount, 0)
+    }
+
+    func testARecentBestReturnIsNotAnIncrease() throws {
+        // One light week at 80 after 100: the floor brings it back to 100,
+        // which is a plain number, not "goes up", here as on Today.
+        let history = [
+            session("h1", day: "lower", at: t0.addingTimeInterval(-86_400 * 10), [
+                log("squat", slot: "p-squat", sets(100, [8, 8, 8]), name: "Squat"),
+            ]),
+            session("h2", day: "lower", at: t0.addingTimeInterval(-86_400 * 3), [
+                log("squat", slot: "p-squat", sets(80, [8, 8, 8]), name: "Squat"),
+            ]),
+        ]
+        let today = session("s1", day: "upper", at: t0, [log("bench", slot: "p-bench", sets(60, [10, 10, 10]))])
+        let next = try XCTUnwrap(coaching(today: today, history: history)?.nextSession)
+        let squat = try XCTUnwrap(next.lifts.first)
+        XCTAssertEqual(squat.weightKg, 100)
+        XCTAssertFalse(squat.isIncrease)
+        XCTAssertEqual(next.increaseCount, 0)
+    }
+
+    func testAnUnnamedLiftIsLeftOut() throws {
+        let plan = plan([upper, day("lower", "Lower", number: 2, [planned("p-mystery", "mystery"), planned("p-squat", "squat")])])
+        let today = session("s1", day: "upper", at: t0, [log("bench", slot: "p-bench", sets(60, [10, 10, 10]))])
+        let next = try XCTUnwrap(coaching(today: today, plan: plan)?.nextSession)
+        XCTAssertEqual(next.lifts.map(\.exerciseName), ["Squat"])
+    }
+
     func testANewSlotHasNoNumber() throws {
         let today = session("s1", day: "upper", at: t0, [log("bench", slot: "p-bench", sets(60, [10, 10, 10]))])
         let next = try XCTUnwrap(coaching(today: today)?.nextSession)
@@ -208,9 +255,10 @@ final class PostWorkoutCoachingTests: XCTestCase {
         let workout = FakeWorkoutService()
         workout.plans = [plan]
         workout.activePlan = plan
+        let twoDaysAgo = Date().addingTimeInterval(-86_400 * 2)
         workout.recentSessions = [
-            session("h1", day: "lower", at: Date().addingTimeInterval(-86_400 * 2), [
-                log("squat", slot: "p-squat", sets(100, [8, 8, 8]), name: "Squat"),
+            session("h1", day: "lower", at: twoDaysAgo, [
+                log("squat", slot: "p-squat", sets(100, [8, 8, 8], at: twoDaysAgo), name: "Squat"),
             ]),
         ]
         let vm = WorkoutExecutionViewModel(

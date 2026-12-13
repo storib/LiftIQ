@@ -34,7 +34,7 @@ struct PostWorkoutCoaching: Equatable {
         var id: String { slotId }
 
         var isIncrease: Bool {
-            guard !isDeload, case .increase = suggestion.reason else { return false }
+            guard !isDeload, isOneStepIncrease, case .increase = suggestion.reason else { return false }
             return true
         }
     }
@@ -47,12 +47,15 @@ struct PostWorkoutCoaching: Equatable {
         let tracksTime: Bool
         /// Nil when the slot has no history yet (Today shows no number either).
         let suggestion: ProgressionSuggestion?
+        /// A one-step increase; a return to the recent-best floor after a
+        /// light week is a plain number, as on Today's list.
+        let isOneStepIncrease: Bool
         let isDeload: Bool
 
         var id: String { slotId }
 
         var isIncrease: Bool {
-            guard !isDeload, let suggestion, case .increase = suggestion.reason else { return false }
+            guard !isDeload, isOneStepIncrease, let suggestion, case .increase = suggestion.reason else { return false }
             return true
         }
     }
@@ -68,11 +71,18 @@ struct PostWorkoutCoaching: Equatable {
     }
 
     let nextTime: [NextTimeLift]
+    /// Lifts were worked today but progression history doesn't count this
+    /// session (a readiness easy day): `nextTime` is empty rather than
+    /// grading the session before today, and the screen says so instead.
+    let todayNotCounted: Bool
     /// Nil without a plan, or with a one-day plan (the next session is
     /// today's day again, which `nextTime` already covers).
     let nextSession: NextSession?
 
-    var isEmpty: Bool { nextTime.isEmpty && nextSession == nil }
+    var isEmpty: Bool { nextTime.isEmpty && !todayNotCounted && nextSession == nil }
+
+    /// The one line shown in place of Next time when `todayNotCounted`.
+    static let notCountedLine = "Easy day. It doesn't count against you: next time runs as planned."
 
     // MARK: - Building
 
@@ -95,13 +105,17 @@ struct PostWorkoutCoaching: Equatable {
         incrementKg: (String) -> Double = { _ in Constants.barbellIncrement }
     ) -> PostWorkoutCoaching? {
         guard let plan, session.planId == plan.id else { return nil }
+        let lifts = nextTime(
+            session: session, plan: plan, suggestions: suggestions, isDeload: isDeload, incrementKg: incrementKg
+        )
         let coaching = PostWorkoutCoaching(
-            nextTime: nextTime(
-                session: session, suggestions: suggestions, isDeload: isDeload, incrementKg: incrementKg
-            ),
+            nextTime: lifts,
+            todayNotCounted: lifts.isEmpty && workedLogs(session).contains { log in
+                !countsAsHistory(log, of: session, plan: plan)
+            },
             nextSession: nextSession(
                 after: session, plan: plan, day: nextDay, suggestions: suggestions,
-                isDeload: isDeload, exercises: exercises, names: names
+                isDeload: isDeload, exercises: exercises, names: names, incrementKg: incrementKg
             )
         )
         return coaching.isEmpty ? nil : coaching
@@ -113,6 +127,7 @@ struct PostWorkoutCoaching: Equatable {
     /// exercise, so it isn't the slot's history either (`SlotHistory`).
     static func nextTime(
         session: WorkoutSession,
+        plan: WorkoutPlan,
         suggestions: [PlanSlotSuggestion],
         isDeload: Bool,
         incrementKg: (String) -> Double = { _ in Constants.barbellIncrement }
@@ -121,11 +136,11 @@ struct PostWorkoutCoaching: Equatable {
         let today = suggestions.filter { $0.dayId == dayId }
         var used = Set<String>()
         var result: [NextTimeLift] = []
-        for log in session.exerciseLogs {
-            let worked = log.sets.contains {
-                WorkoutCelebration.isWorkingSet($0) && $0.completedAt != nil && $0.hasLoggedWork
-            }
-            guard worked else { continue }
+        for log in workedLogs(session) {
+            // Only when today's log is what the slot's history now leads
+            // with; otherwise (a readiness easy day, which SlotHistory
+            // skips) the suggestion grades an earlier session's sets.
+            guard countsAsHistory(log, of: session, plan: plan) else { continue }
             // The log's own slot when it names one of today's; otherwise
             // (older sessions, a one-session edit's re-pointed logs) the
             // first unused slot of this exercise on this day, the same
@@ -134,20 +149,29 @@ struct PostWorkoutCoaching: Equatable {
                 ?? today.first { !used.contains($0.planned.id) && $0.planned.exerciseId == log.exerciseId }
             guard let match, !used.contains(match.planned.id) else { continue }
             used.insert(match.planned.id)
-            let s = match.suggestion
-            var oneStep = false
-            if case .increase(let previousTopKg) = s.reason {
-                oneStep = s.suggestedWeight - previousTopKg <= incrementKg(log.exerciseId) + 0.001
-            }
             result.append(NextTimeLift(
                 slotId: match.planned.id,
                 exerciseName: log.exerciseName,
-                suggestion: s,
-                isOneStepIncrease: oneStep,
+                suggestion: match.suggestion,
+                isOneStepIncrease: isOneStep(match.suggestion, incrementKg: incrementKg(log.exerciseId)),
                 isDeload: isDeload
             ))
         }
         return result
+    }
+
+    /// Logs with at least one completed working set.
+    static func workedLogs(_ session: WorkoutSession) -> [ExerciseLog] {
+        session.exerciseLogs.filter { log in
+            log.sets.contains { WorkoutCelebration.isWorkingSet($0) && $0.completedAt != nil && $0.hasLoggedWork }
+        }
+    }
+
+    /// Whether `SlotHistory` takes this log as its slot's latest entry.
+    static func countsAsHistory(_ log: ExerciseLog, of session: WorkoutSession, plan: WorkoutPlan) -> Bool {
+        let slot = SlotHistory.Slot(exerciseId: log.exerciseId, slotId: log.plannedExerciseId, dayId: session.workoutTemplateId)
+        return SlotHistory.recentLogs(for: slot, in: [session], plan: SlotHistory.PlanShape(plan: plan), limit: 1)
+            .first?.id == log.id
     }
 
     static func nextSession(
@@ -157,27 +181,43 @@ struct PostWorkoutCoaching: Equatable {
         suggestions: [PlanSlotSuggestion],
         isDeload: Bool,
         exercises: [String: Exercise],
-        names: [String: String] = [:]
+        names: [String: String] = [:],
+        incrementKg: (String) -> Double = { _ in Constants.barbellIncrement }
     ) -> NextSession? {
         guard plan.workouts.count > 1, let day, day.id != session.workoutTemplateId else { return nil }
         let planned = day.exerciseGroups.flatMap(\.exercises)
         guard !planned.isEmpty else { return nil }
-        let lifts = planned.map { item in
-            PreviewLift(
+        // A lift whose name can't be found is left out rather than shown
+        // as a generic "Exercise".
+        let lifts: [PreviewLift] = planned.compactMap { item in
+            guard let name = exercises[item.exerciseId]?.name ?? names[item.exerciseId] else { return nil }
+            let suggestion = suggestions.first { $0.dayId == day.id && $0.planned.id == item.id }?.suggestion
+            return PreviewLift(
                 slotId: item.id,
-                exerciseName: exercises[item.exerciseId]?.name ?? names[item.exerciseId] ?? "Exercise",
+                exerciseName: name,
                 planned: item,
                 tracksTime: exercises[item.exerciseId]?.tracksTime ?? false,
-                suggestion: suggestions.first { $0.dayId == day.id && $0.planned.id == item.id }?.suggestion,
+                suggestion: suggestion,
+                isOneStepIncrease: suggestion.map { isOneStep($0, incrementKg: incrementKg(item.exerciseId)) } ?? false,
                 isDeload: isDeload
             )
         }
+        guard !lifts.isEmpty else { return nil }
         return NextSession(
             dayId: day.id,
             name: day.name,
             summaryLine: TodayPlan.heroLine(day, minutes: day.estimatedDurationMinutes),
             lifts: lifts
         )
+    }
+}
+
+extension PostWorkoutCoaching {
+    /// An increase of one equipment step; more is the recent-best floor
+    /// returning a light week to the usual weight, never "goes up".
+    static func isOneStep(_ s: ProgressionSuggestion, incrementKg: Double) -> Bool {
+        guard case .increase(let previousTopKg) = s.reason else { return false }
+        return s.suggestedWeight - previousTopKg <= incrementKg + 0.001
     }
 }
 

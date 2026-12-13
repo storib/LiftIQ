@@ -1693,7 +1693,14 @@ final class WorkoutExecutionViewModel: Identifiable {
         let since = Calendar.current.date(
             byAdding: .weekOfYear, value: -Milestones.streakWindowWeeks, to: completedAt
         ) ?? .distantPast
-        guard let fetched = try? await workoutService.completedSessions(userId: userId, since: min(since, plan.effectiveBlockStart)) else { return }
+        let fetched: [WorkoutSession]
+        do {
+            fetched = try await workoutService.completedSessions(userId: userId, since: min(since, plan.effectiveBlockStart))
+        } catch {
+            // The sections just stay out; worth seeing in telemetry.
+            betaEvents.log("post_workout_coaching_failed")
+            return
+        }
         // The just-saved session may not be in the fetch yet (eventual
         // read-after-write); use the in-memory copy either way.
         let sessions = fetched.filter { $0.id != session.id } + [session]
@@ -1710,7 +1717,10 @@ final class WorkoutExecutionViewModel: Identifiable {
         }
         let suggestions = DashboardViewModel.currentSuggestions(
             plan: plan, sessions: sessions, progressionService: progressionService,
-            exercises: catalog, increments: weightIncrements
+            exercises: catalog, increments: weightIncrements,
+            // Today and the workout screen pass a date, which is what turns a
+            // lift back after weeks away into a hold (`.returning`).
+            now: completedAt
         )
         postWorkoutCoaching = PostWorkoutCoaching.make(
             session: session,

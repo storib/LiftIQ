@@ -73,8 +73,8 @@ struct WorkoutSummaryView: View {
                             recordsSection
                         }
 
-                        if let coaching, !coaching.nextTime.isEmpty {
-                            nextTimeSection(coaching.nextTime)
+                        if let coaching, !coaching.nextTime.isEmpty || coaching.todayNotCounted {
+                            nextTimeSection(coaching)
                                 .transition(.opacity)
                         }
 
@@ -199,10 +199,17 @@ struct WorkoutSummaryView: View {
 
     // MARK: - Next time
 
-    private func nextTimeSection(_ lifts: [PostWorkoutCoaching.NextTimeLift]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func nextTimeSection(_ coaching: PostWorkoutCoaching) -> some View {
+        let lifts = coaching.nextTime
+        return VStack(alignment: .leading, spacing: 0) {
             SectionLabel("Next time")
                 .padding(.bottom, LiftLayout.space4)
+            if lifts.isEmpty && coaching.todayNotCounted {
+                Text(PostWorkoutCoaching.notCountedLine)
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftText)
+                    .padding(.vertical, LiftLayout.space12)
+            }
             ForEach(lifts) { lift in
                 HexListRow(
                     title: lift.exerciseName,
