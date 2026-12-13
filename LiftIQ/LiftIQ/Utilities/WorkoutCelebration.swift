@@ -125,15 +125,17 @@ struct WorkoutCelebration: Equatable {
     }
 
     /// The coach's sign-off. Facts only: an increase the lifter took, else
-    /// the records set today, else nothing but the close.
-    func coachLine(prs: [PersonalRecord], unit: UnitSystem, seed: String) -> String {
+    /// the records set today, else nothing but the close. `nextUpIncreases`
+    /// is how many lifts go up on the next day (`PostWorkoutCoaching`), once
+    /// it has loaded.
+    func coachLine(prs: [PersonalRecord], unit: UnitSystem, seed: String, nextUpIncreases: Int = 0) -> String {
         guard isFullFinish else {
             guard workingSetsDone > 0 else { return "Logged. The next one's still on." }
             return CoachVoice.finishedEarly(setsDone: workingSetsDone, seed: seed)
         }
         return CoachVoice.workoutComplete(
             highlight: highlight(prs: prs, unit: unit),
-            nextSession: nextWorkoutName.map { "\($0) is next" },
+            nextSession: nextWorkoutName.map { CoachVoice.nextUp(day: $0, increases: nextUpIncreases, seed: seed) },
             seed: seed
         )
     }

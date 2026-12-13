@@ -1,0 +1,259 @@
+import Foundation
+
+/// The workout-complete screen's look ahead: what today's sets mean for each
+/// lift next time, and a preview of the next plan day. Pure, and built from
+/// the same inputs Today uses (`DashboardViewModel.currentSuggestions` over
+/// completed sessions with this one included, `DashboardViewModel.nextWorkout`
+/// for the day), so every number here is the number Today and the workout
+/// screen will show. Nothing is invented: the reasons come from
+/// `ProgressionService`, and there are no trend claims (one session is far
+/// too noisy for those; see `StrengthTrend`).
+struct PostWorkoutCoaching: Equatable {
+
+    /// What sits at the right of a row.
+    enum Target: Equatable {
+        /// kg. `isUp` draws it in accent with an up arrow.
+        case weight(kg: Double, isUp: Bool)
+        case reps(Int)
+        case seconds(Int)
+    }
+
+    /// One lift from today, and what it does next time.
+    struct NextTimeLift: Equatable, Identifiable {
+        /// The plan slot (`PlannedExercise.id`).
+        let slotId: String
+        let exerciseName: String
+        let suggestion: ProgressionSuggestion
+        /// A one-step increase (not the recent-best floor returning a light
+        /// week to the usual weight), so "it goes up" is literally true.
+        let isOneStepIncrease: Bool
+        /// The next session falls in the plan's deload week: no increase is
+        /// announced or arrowed, exactly as on Today.
+        let isDeload: Bool
+
+        var id: String { slotId }
+
+        var isIncrease: Bool {
+            guard !isDeload, case .increase = suggestion.reason else { return false }
+            return true
+        }
+    }
+
+    /// One planned exercise on the next day.
+    struct PreviewLift: Equatable, Identifiable {
+        let slotId: String
+        let exerciseName: String
+        let planned: PlannedExercise
+        let tracksTime: Bool
+        /// Nil when the slot has no history yet (Today shows no number either).
+        let suggestion: ProgressionSuggestion?
+        let isDeload: Bool
+
+        var id: String { slotId }
+
+        var isIncrease: Bool {
+            guard !isDeload, let suggestion, case .increase = suggestion.reason else { return false }
+            return true
+        }
+    }
+
+    struct NextSession: Equatable {
+        let dayId: String
+        let name: String
+        /// "52 min · 6 exercises · 18 working sets", as on Today's hero.
+        let summaryLine: String
+        let lifts: [PreviewLift]
+
+        var increaseCount: Int { lifts.filter(\.isIncrease).count }
+    }
+
+    let nextTime: [NextTimeLift]
+    /// Nil without a plan, or with a one-day plan (the next session is
+    /// today's day again, which `nextTime` already covers).
+    let nextSession: NextSession?
+
+    var isEmpty: Bool { nextTime.isEmpty && nextSession == nil }
+
+    // MARK: - Building
+
+    /// - Parameters:
+    ///   - session: the just-finished session, as saved.
+    ///   - suggestions: `DashboardViewModel.currentSuggestions` computed over
+    ///     completed sessions that include `session`.
+    ///   - nextDay: `DashboardViewModel.nextWorkout` over the same sessions.
+    ///   - isDeload: the block's current week (after this session) is the
+    ///     plan's deload week.
+    ///   - names: exercise names by id, for the preview.
+    static func make(
+        session: WorkoutSession,
+        plan: WorkoutPlan?,
+        suggestions: [PlanSlotSuggestion],
+        nextDay: WorkoutTemplate?,
+        isDeload: Bool,
+        exercises: [String: Exercise],
+        names: [String: String] = [:],
+        incrementKg: (String) -> Double = { _ in Constants.barbellIncrement }
+    ) -> PostWorkoutCoaching? {
+        guard let plan, session.planId == plan.id else { return nil }
+        let coaching = PostWorkoutCoaching(
+            nextTime: nextTime(
+                session: session, suggestions: suggestions, isDeload: isDeload, incrementKg: incrementKg
+            ),
+            nextSession: nextSession(
+                after: session, plan: plan, day: nextDay, suggestions: suggestions,
+                isDeload: isDeload, exercises: exercises, names: names
+            )
+        )
+        return coaching.isEmpty ? nil : coaching
+    }
+
+    /// Today's lifts with at least one completed working set, in session
+    /// order, each with its slot's suggestion. A lift that was skipped has
+    /// nothing to say about next time; a mid-workout swap isn't the slot's
+    /// exercise, so it isn't the slot's history either (`SlotHistory`).
+    static func nextTime(
+        session: WorkoutSession,
+        suggestions: [PlanSlotSuggestion],
+        isDeload: Bool,
+        incrementKg: (String) -> Double = { _ in Constants.barbellIncrement }
+    ) -> [NextTimeLift] {
+        guard let dayId = session.workoutTemplateId else { return [] }
+        let today = suggestions.filter { $0.dayId == dayId }
+        var used = Set<String>()
+        var result: [NextTimeLift] = []
+        for log in session.exerciseLogs {
+            let worked = log.sets.contains {
+                WorkoutCelebration.isWorkingSet($0) && $0.completedAt != nil && $0.hasLoggedWork
+            }
+            guard worked else { continue }
+            // The log's own slot when it names one of today's; otherwise
+            // (older sessions, a one-session edit's re-pointed logs) the
+            // first unused slot of this exercise on this day, the same
+            // day + exercise fallback `SlotHistory` uses.
+            let match = today.first { $0.planned.id == log.plannedExerciseId && $0.planned.exerciseId == log.exerciseId }
+                ?? today.first { !used.contains($0.planned.id) && $0.planned.exerciseId == log.exerciseId }
+            guard let match, !used.contains(match.planned.id) else { continue }
+            used.insert(match.planned.id)
+            let s = match.suggestion
+            var oneStep = false
+            if case .increase(let previousTopKg) = s.reason {
+                oneStep = s.suggestedWeight - previousTopKg <= incrementKg(log.exerciseId) + 0.001
+            }
+            result.append(NextTimeLift(
+                slotId: match.planned.id,
+                exerciseName: log.exerciseName,
+                suggestion: s,
+                isOneStepIncrease: oneStep,
+                isDeload: isDeload
+            ))
+        }
+        return result
+    }
+
+    static func nextSession(
+        after session: WorkoutSession,
+        plan: WorkoutPlan,
+        day: WorkoutTemplate?,
+        suggestions: [PlanSlotSuggestion],
+        isDeload: Bool,
+        exercises: [String: Exercise],
+        names: [String: String] = [:]
+    ) -> NextSession? {
+        guard plan.workouts.count > 1, let day, day.id != session.workoutTemplateId else { return nil }
+        let planned = day.exerciseGroups.flatMap(\.exercises)
+        guard !planned.isEmpty else { return nil }
+        let lifts = planned.map { item in
+            PreviewLift(
+                slotId: item.id,
+                exerciseName: exercises[item.exerciseId]?.name ?? names[item.exerciseId] ?? "Exercise",
+                planned: item,
+                tracksTime: exercises[item.exerciseId]?.tracksTime ?? false,
+                suggestion: suggestions.first { $0.dayId == day.id && $0.planned.id == item.id }?.suggestion,
+                isDeload: isDeload
+            )
+        }
+        return NextSession(
+            dayId: day.id,
+            name: day.name,
+            summaryLine: TodayPlan.heroLine(day, minutes: day.estimatedDurationMinutes),
+            lifts: lifts
+        )
+    }
+}
+
+// MARK: - Copy
+
+extension PostWorkoutCoaching.NextTimeLift {
+
+    /// The number at the right of the row.
+    var target: PostWorkoutCoaching.Target {
+        let s = suggestion
+        switch s.reason {
+        case .hold(_, let targetSeconds):
+            return .seconds(targetSeconds)
+        case .bodyweight(let bestReps):
+            return .reps(bestReps >= s.suggestedRepsMax ? bestReps + 1 : s.suggestedRepsMax)
+        default:
+            return .weight(kg: s.suggestedWeight, isUp: isIncrease)
+        }
+    }
+
+    /// One line under the lift: what today's sets did, and what moves it
+    /// next time. The progression engine's verdict in words, nothing more.
+    func detail(unit: UnitSystem) -> String {
+        let s = suggestion
+        func weight(_ kg: Double) -> String { kg.asWeight(unit: unit) }
+        let backToBest: (Double) -> Bool = { previousTopKg in s.suggestedWeight > previousTopKg + 0.001 }
+
+        switch s.reason {
+        case .increase:
+            if isDeload { return "Earned an increase. Deload week first, then it goes up." }
+            return isOneStepIncrease
+                ? "Top of the range. It goes up next time."
+                : "Back up to your recent best next time."
+        case .holdNearTarget(let previousTopKg, _, _):
+            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
+            return "Same weight. \(s.suggestedRepsMax) on your first set moves it up."
+        case .holdRebuilding(let previousTopKg, _, _):
+            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
+            return "New weight, still settling in. \(s.suggestedRepsMax) on your first set moves it up."
+        case .holdFloorMissed(let previousTopKg, _, let bestReps):
+            if backToBest(previousTopKg) { return "Back up to your recent best next time." }
+            if bestReps >= s.suggestedRepsMax {
+                return "Same weight. Keep every set at \(s.suggestedRepsMin) or more and it goes up."
+            }
+            return "Same weight. \(s.suggestedRepsMax) on your first set, every set at \(s.suggestedRepsMin) or more."
+        case .stall(let stuckKg, let sessions):
+            return "\(sessions) sessions at \(weight(stuckKg)). Lighter next time, then build back up."
+        case .bodyweight(let bestReps):
+            return bestReps >= s.suggestedRepsMax
+                ? "Top of the range at \(bestReps). Add a rep next time."
+                : "Best set \(bestReps). Chase \(s.suggestedRepsMax) next time."
+        case .hold(let bestSeconds, let targetSeconds):
+            return "Held \(Formatters.holdString(from: bestSeconds)). Go for \(Formatters.holdString(from: targetSeconds)) next time."
+        case .newRepRange(let previousTopKg, let previousReps):
+            return "\(previousReps) reps at \(weight(previousTopKg)) is off the range, so the weight resets."
+        }
+    }
+}
+
+extension PostWorkoutCoaching.PreviewLift {
+
+    /// "3 × 8-12", or "3 × 30-60s" for a hold.
+    var setsAndReps: String {
+        if tracksTime {
+            let hold = HoldPrescription.seconds(for: planned)
+            let range = hold.min == hold.max ? "\(hold.max)s" : "\(hold.min)-\(hold.max)s"
+            return "\(planned.sets) × \(range)"
+        }
+        let reps = planned.repsMin == planned.repsMax ? "\(planned.repsMax)" : "\(planned.repsMin)-\(planned.repsMax)"
+        return "\(planned.sets) × \(reps)"
+    }
+
+    /// The starting weight, as Today's list shows it: only loaded lifts with
+    /// history get a number.
+    var weightKg: Double? {
+        guard let suggestion, suggestion.suggestedWeight > 0 else { return nil }
+        return suggestion.suggestedWeight
+    }
+}

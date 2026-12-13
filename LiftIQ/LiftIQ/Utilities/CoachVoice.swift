@@ -143,6 +143,26 @@ enum CoachVoice {
             .joined(separator: " ")
     }
 
+    /// The next plan day, mid-sentence (`workoutComplete` adds the period).
+    /// `increases` counts lifts going up there; only the progression engine's
+    /// one-step increases, so the count is a fact, not a forecast.
+    static func nextUp(day: String, increases: Int, seed: String) -> String {
+        switch increases {
+        case 0:
+            return "\(day) is next"
+        case 1:
+            return pick([
+                "\(day) is next, and one lift goes up",
+                "\(day) is next. One lift goes up there",
+            ], seed: seed + "next")
+        default:
+            return pick([
+                "\(day) is next, and **\(increases)** lifts go up",
+                "\(day) is next. **\(increases)** lifts go up there, so sleep like it matters",
+            ], seed: seed + "next")
+        }
+    }
+
     static func finishedEarly(setsDone: Int, seed: String) -> String {
         let sets = setsDone == 1 ? "1 set is 1 more" : "\(setsDone) sets is \(setsDone) more"
         return pick([
