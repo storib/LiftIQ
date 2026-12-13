@@ -248,6 +248,66 @@ final class ReadinessTests: XCTestCase {
         XCTAssertTrue(session.isReadinessAdjusted)
     }
 
+    func testReplacingAStackedAdaptationKeepsTheEasyDay() async {
+        let workout = FakeWorkoutService()
+        var pushPlan = plan
+        pushPlan.workouts = [push]
+        workout.plans = [pushPlan]
+        workout.activePlan = pushPlan
+        let vm = DashboardViewModel(referenceDate: t0)
+        await vm.load(workoutService: workout, healthKitService: FakeHealthKitService(), userId: "u1", referenceDate: t0)
+        XCTAssertEqual(vm.todayWorkout?.id, push.id)
+
+        // Beat up...
+        let first = vm.adaptationBase(for: .readiness, context: context)
+        XCTAssertNil(first?.stacksOn)
+        let easy = Readiness.adapt(push, checkIn: checkIn(.rough, .rough, .ok), context: context, now: t0)
+        vm.acceptAdaptation(easy, stackedOn: first?.stacksOn)
+
+        // ...then 30 min stacks on it...
+        let second = vm.adaptationBase(for: .shortOnTime, context: context)
+        XCTAssertEqual(second?.template, easy.template)
+        let thirty = WorkoutAdapter.shortOnTime(easy.template, targetMinutes: 30, context: context, now: t0)
+        vm.acceptAdaptation(thirty, stackedOn: second?.stacksOn)
+        XCTAssertEqual(vm.todaysReadinessLevel, .rough)
+
+        // ...and 45 min replaces the 30, not the check-in.
+        let third = vm.adaptationBase(for: .shortOnTime, context: context)
+        XCTAssertEqual(third?.template, easy.template, "rebuilt from the plan's day with the check-in re-applied")
+        let fortyFive = WorkoutAdapter.shortOnTime(third!.template, targetMinutes: 45, context: context, now: t0)
+        vm.acceptAdaptation(fortyFive, stackedOn: third?.stacksOn)
+        XCTAssertEqual(vm.todaysReadinessLevel, .rough)
+        XCTAssertEqual(vm.adaptedWorkout?.record.targetMinutes, 45)
+
+        // Picking readiness again starts over from the plan's day.
+        XCTAssertEqual(vm.adaptationBase(for: .readiness, context: context)?.template, push)
+    }
+
+    // MARK: - Repeated rough days
+
+    func testThreeRoughDaysInTwoWeeksNudgeOnceUntilTheNextOne() {
+        let rough = checkIn(.rough, .ok, .ok)
+        let sessions = [1.0, 5, 9].map { benchSession(daysAgo: $0, weight: 90, reps: [10], readiness: rough) }
+            + [benchSession(daysAgo: 3, weight: 100, reps: [12])]
+        XCTAssertEqual(Readiness.roughDayNudge(sessions: sessions, dismissedAt: nil, now: t0), 3)
+        XCTAssertNil(Readiness.roughDayNudge(sessions: Array(sessions.dropFirst()), dismissedAt: nil, now: t0), "two isn't a pattern")
+        XCTAssertNil(Readiness.roughDayNudge(sessions: sessions, dismissedAt: t0.addingTimeInterval(-3600), now: t0),
+                     "dismissed after the latest rough day")
+        let another = sessions + [benchSession(daysAgo: 0, weight: 90, reps: [10], readiness: rough)]
+        XCTAssertEqual(Readiness.roughDayNudge(sessions: another, dismissedAt: t0.addingTimeInterval(-3600), now: t0), 4)
+        let old = [16.0, 18, 20].map { benchSession(daysAgo: $0, weight: 90, reps: [10], readiness: rough) }
+        XCTAssertNil(Readiness.roughDayNudge(sessions: old, dismissedAt: nil, now: t0), "outside two weeks")
+    }
+
+    func testRoughDaysSitBelowTheCoachSuggestionAndAboveDeload() {
+        XCTAssertEqual(TodayPlan.coachSlot(hasBlockReview: false, hasProgramRefresh: false, hasCoachSuggestion: true,
+                                           weeklyCheckInVisible: false, todaysChange: nil, isDeloadWeek: true,
+                                           roughDayCount: 3), .coachSuggestion)
+        XCTAssertEqual(TodayPlan.coachSlot(hasBlockReview: false, hasProgramRefresh: false, hasCoachSuggestion: false,
+                                           weeklyCheckInVisible: true, todaysChange: nil, isDeloadWeek: true,
+                                           roughDayCount: 3), .roughDays(3))
+    }
+
     // MARK: - Progress tab
 
     func testEasyDayRecordsCountAsVolumeButNotStrength() {

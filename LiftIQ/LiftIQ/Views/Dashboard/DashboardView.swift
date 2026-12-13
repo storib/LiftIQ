@@ -56,6 +56,18 @@ struct DashboardView: View {
         workoutExecutionVM = vm
     }
 
+    /// The catalog and rest settings the adapt engines read, for re-applying
+    /// a readiness check-in under a replaced adaptation.
+    private var adaptContext: WorkoutAdapter.Context {
+        let profile = dependencies.authService.currentUser?.profile
+        return WorkoutAdapter.Context(
+            exercises: Dictionary(dependencies.exerciseService.exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            preferences: profile?.exercisePreferences ?? [:],
+            userRestOverride: profile?.defaultRestSeconds,
+            defaultRestSeconds: profile?.effectiveDefaultRestSeconds ?? 60
+        )
+    }
+
     private func adaptedSummary(_ adapted: AdaptedWorkout) -> String {
         let count = adapted.changes.count
         let changes = "\(count) change\(count == 1 ? "" : "s")"
@@ -218,7 +230,7 @@ struct DashboardView: View {
             adjustSheet
         }
         .sheet(item: $adaptRequest) { kind in
-            if let base = viewModel.adaptationBase(for: kind),
+            if let base = viewModel.adaptationBase(for: kind, context: adaptContext),
                let profile = dependencies.authService.currentUser?.profile,
                let userId = dependencies.authService.currentUserId {
                 AdaptPreviewSheet(
@@ -417,6 +429,22 @@ struct DashboardView: View {
                         dependencies.betaEvents.log("coach_suggestion_action", ["action": action, "lifts": suggestion.lifts.count])
                     }
                 )
+            }
+        case .roughDays(let count):
+            CoachBlock(
+                headline: "\(count) rough days in two weeks.",
+                message: "That's a pattern, not a bad day. A lighter week, an earlier night or a shorter program might pay off more than grinding through."
+            ) {
+                HStack {
+                    Button("Got it") {
+                        dependencies.betaEvents.log("rough_days_nudge", ["action": "dismiss", "count": count])
+                        if let userId = dependencies.authService.currentUserId {
+                            viewModel.dismissRoughDays(userId: userId)
+                        }
+                    }
+                    .buttonStyle(.quietAction)
+                    Spacer(minLength: 0)
+                }
             }
         case .weeklyCheckIn:
             WeeklyCheckInCard(viewModel: weeklyCheckIn)

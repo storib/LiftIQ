@@ -32,10 +32,20 @@ final class DashboardViewModel {
     /// What a new adaptation of `kind` starts from. Adaptations stack (beat
     /// up and short on time is the common pair), so it builds on the
     /// accepted one, unless that already includes `kind`, which it replaces.
-    func adaptationBase(for kind: WorkoutAdaptationKind) -> (template: WorkoutTemplate, stacksOn: AdaptedWorkout?)? {
+    /// When it replaces one, the readiness check-in is re-applied to the
+    /// plan's day first, so "beat up" → "30 min" → "45 min" stays an easy day.
+    func adaptationBase(
+        for kind: WorkoutAdaptationKind,
+        context: WorkoutAdapter.Context
+    ) -> (template: WorkoutTemplate, stacksOn: AdaptedWorkout?)? {
         guard let todayWorkout else { return nil }
-        guard let current = currentAdaptation, !current.includes(kind) else { return (todayWorkout, nil) }
-        return (current.template, current)
+        guard let current = currentAdaptation else { return (todayWorkout, nil) }
+        guard current.includes(kind) else { return (current.template, current) }
+        if kind != .readiness, let checkIn = current.record.readiness {
+            let easy = Readiness.adapt(todayWorkout, checkIn: checkIn, context: context)
+            return (easy.template, easy)
+        }
+        return (todayWorkout, nil)
     }
 
     func acceptAdaptation(_ adapted: AdaptedWorkout, stackedOn previous: AdaptedWorkout?) {
@@ -76,8 +86,20 @@ final class DashboardViewModel {
             hasCoachSuggestion: coachSuggestion != nil,
             weeklyCheckInVisible: weeklyCheckInVisible,
             todaysChange: todaysIncreases.first,
-            isDeloadWeek: isDeloadWeek
+            isDeloadWeek: isDeloadWeek,
+            roughDayCount: roughDayCount
         )
+    }
+
+    /// Rough days in the last two weeks when there are enough to mention
+    /// (`Readiness.roughDayNudge`); nil otherwise or once dismissed.
+    private(set) var roughDayCount: Int?
+
+    static func roughDaysDismissedKey(userId: String) -> String { "hexbar_rough_days_dismissed_\(userId)" }
+
+    func dismissRoughDays(userId: String, now: Date = Date(), defaults: UserDefaults = .standard) {
+        defaults.set(now, forKey: Self.roughDaysDismissedKey(userId: userId))
+        roughDayCount = nil
     }
 
     func revertAdaptation() {
@@ -220,6 +242,11 @@ final class DashboardViewModel {
         let since = min(windowStart, plan?.effectiveBlockStart ?? windowStart)
         guard let sessions = try? await workoutService.completedSessions(userId: userId, since: since) else { return }
         completedSessions = sessions
+        roughDayCount = Readiness.roughDayNudge(
+            sessions: sessions,
+            dismissedAt: UserDefaults.standard.object(forKey: Self.roughDaysDismissedKey(userId: userId)) as? Date,
+            now: referenceDate
+        )
         // The Progress tab's trend window, so Today never claims a trend
         // that tab would call unclear.
         let trendStart = calendar.date(byAdding: .day, value: -ProgressOverview.windowDays, to: referenceDate) ?? windowStart

@@ -136,6 +136,30 @@ enum Readiness {
         )
     }
 
+    // MARK: - Repeated rough days
+
+    static let roughDayWindowDays = 14
+    static let roughDayNudgeCount = 3
+
+    /// Easy days are skipped as progression history, so a lifter who is
+    /// rough every week gets no increase and no stall, and nothing would
+    /// ever say so. Three in two weeks is worth one fact-only coach line.
+    /// Returns the count when it should show: dismissing hides it until the
+    /// next rough day after the dismissal.
+    static func roughDayNudge(
+        sessions: [WorkoutSession],
+        dismissedAt: Date?,
+        now: Date = Date()
+    ) -> Int? {
+        let since = now.addingTimeInterval(-Double(roughDayWindowDays) * 86_400)
+        let rough = sessions.filter {
+            $0.status == .completed && $0.isReadinessAdjusted && $0.startedAt >= since && $0.startedAt <= now
+        }
+        guard rough.count >= roughDayNudgeCount, let latest = rough.map(\.startedAt).max() else { return nil }
+        if let dismissedAt, latest <= dismissedAt { return nil }
+        return rough.count
+    }
+
     // MARK: - Load
 
     /// Today's suggestion on an easy day. No weight goes up: the anchor is
@@ -161,7 +185,9 @@ enum Readiness {
              .holdFloorMissed(let previousTopKg, _, _),
              .holdRebuilding(let previousTopKg, _, _):
             if previousTopKg > 0 { anchor = min(anchor, previousTopKg) }
-        case .stall, .newRepRange:
+        default:
+            // Stall back-off, new rep range (and any reason added later):
+            // already re-derived for today, so the suggestion is the anchor.
             break
         }
         var weight = anchor
