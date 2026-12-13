@@ -316,4 +316,19 @@ final class ProgressionServiceTests: XCTestCase {
         let suggestion = service.suggest(for: makePlanned(), previousLogs: [light, proven], exerciseInfo: nil)
         XCTAssertEqual(suggestion?.suggestedWeight, 60)
     }
+
+    func testIncreaseEarnedLongAgoReestablishesFirst() {
+        let log = makeLog(sets: [(60, 12), (60, 12), (60, 12)])
+        let later = Date().addingTimeInterval(86_400 * Double(Constants.returnGapDays + 1))
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: [log], exerciseInfo: nil, now: later)
+        XCTAssertEqual(suggestion?.suggestedWeight, 60)
+        if case .returning(let kg, let weeks) = suggestion?.reason {
+            XCTAssertEqual(kg, 60)
+            XCTAssertEqual(weeks, 6)
+        } else {
+            XCTFail("expected .returning, got \(String(describing: suggestion?.reason))")
+        }
+        // A recent session still earns the increase.
+        XCTAssertEqual(service.suggest(for: makePlanned(), previousLogs: [log], exerciseInfo: nil)?.suggestedWeight, 62.5)
+    }
 }

@@ -16,7 +16,8 @@ import Foundation
 ///   and prescription (sets, reps, rest), only `exerciseId` changes, and
 ///   `SlotHistory` matches history by exercise *and* slot — so the new lift
 ///   starts fresh, and rotating back to a lift this slot ran before picks up
-///   that lift's own history at the same prescription.
+///   that lift's own history at the same prescription (an increase earned
+///   6+ weeks ago comes back as `returning`: re-establish, then add).
 /// - **A set is measured the same way after the swap.** Candidates must share
 ///   the tracking mode, because a hold's `repsMin`/`repsMax` are seconds.
 enum ExerciseRotation {
@@ -193,10 +194,10 @@ enum ExerciseRotation {
     }
 
     /// The best fresh variation for `current`: same primary muscle and
-    /// tracking mode, within the gym, not avoided or already in the plan, not
-    /// done this block, and recognisably the same job (the lifter's usual
-    /// swap, a listed alternative, or the same movement pattern and
-    /// compound-ness).
+    /// tracking mode and compound-ness, within the gym, not avoided or already
+    /// in the plan, not done this block, and recognisably the same job (the
+    /// lifter's usual swap, a listed alternative, or the same movement
+    /// pattern).
     static func bestCandidate(
         for current: Exercise,
         preferences: [String: ExercisePreference],
@@ -213,13 +214,16 @@ enum ExerciseRotation {
                   !excluding.contains(exercise.id),
                   exercise.primaryMuscleGroup == current.primaryMuscleGroup,
                   exercise.effectiveTrackingMode == current.effectiveTrackingMode,
+                  // The slot keeps its sets, reps and rest, which were
+                  // prescribed for this kind of lift: never a compound into
+                  // an isolation slot or the reverse, whatever the route.
+                  exercise.isCompound == current.isCompound,
                   exercise.equipment.allSatisfy({ equipment.contains($0) }) else { continue }
             if let done = lastDone[exercise.id], done >= freshSince { continue }
 
             let isUsual = exercise.id == usual
             let isListed = current.alternatives.contains(exercise.id)
             let samePattern = exercise.movementPattern == current.movementPattern
-                && exercise.isCompound == current.isCompound
             guard isUsual || isListed || samePattern else { continue }
 
             var score = 0

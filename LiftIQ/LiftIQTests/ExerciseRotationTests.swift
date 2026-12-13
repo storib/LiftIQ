@@ -31,6 +31,7 @@ final class ExerciseRotationTests: XCTestCase {
             exercise("pushdown", muscle: .triceps, equipment: [.cables], pattern: .isolation, compound: false),
             exercise("overhead-ext", muscle: .triceps, equipment: [.cables], pattern: .isolation, compound: false),
             exercise("kickback", muscle: .triceps, equipment: [.dumbbell], pattern: .isolation, compound: false),
+            exercise("close-grip", muscle: .triceps, equipment: [.barbell, .bench]),
             exercise("plank", muscle: .core, equipment: [.bodyweight], pattern: .core, compound: false, mode: .timeHold),
             exercise("dead-bug", muscle: .core, equipment: [.bodyweight], pattern: .core, compound: false, mode: .repsOnly),
             exercise("side-plank", muscle: .core, equipment: [.bodyweight], pattern: .core, compound: false, mode: .timeHold),
@@ -242,5 +243,70 @@ final class ExerciseRotationTests: XCTestCase {
         let changed = zip(p.workouts[0].exerciseGroups.flatMap(\.exercises), rotated.workouts[0].exerciseGroups.flatMap(\.exercises))
             .filter { pair in pair.0.exerciseId != pair.1.exerciseId }
         XCTAssertEqual(changed.map { pair in pair.0.id }, [keep])
+    }
+
+    // MARK: - Review fixes
+
+    func testUsualSwapCannotCrossCompoundness() {
+        // A compound usual swap would inherit an isolation slot's 12-15 reps and short rest.
+        let p = plan([pushDay])
+        let swaps = propose(p, sessions: sessions(of: pushDay, count: 6),
+                            preferences: ["pushdown": ExercisePreference(usualAlternativeId: "close-grip")],
+                            stalled: ["slot-pushdown"]).swaps
+        XCTAssertEqual(swaps.first { $0.fromExerciseId == "pushdown" }?.toExerciseId, "kickback")
+    }
+
+    func testRotatingBackDoesNotResumeAtPlusOneIncrement() {
+        // Slot ran incline-db, rotated to db-press for a block, now back: the
+        // last incline session met the range, but nine weeks ago.
+        let last = now.addingTimeInterval(-86_400 * 63)
+        var log = ExerciseLog(id: "old", sessionId: "s-old", exerciseId: "incline-db", exerciseName: "Incline-Db",
+                              order: 1, groupType: .straight,
+                              sets: (0..<3).map { SetLog(id: "o\($0)", setNumber: $0 + 1, setType: .working, weightKg: 30,
+                                                         reps: 12, rpe: nil, isPersonalRecord: false, completedAt: last) },
+                              notes: nil)
+        log.plannedExerciseId = "slot-incline-db"
+        let suggestion = ProgressionService().suggest(
+            for: planned("incline-db"), previousLogs: [log], exerciseInfo: catalog["incline-db"], now: now
+        )
+        XCTAssertEqual(suggestion?.suggestedWeight, 30)
+        XCTAssertEqual(suggestion?.reason, .returning(previousTopKg: 30, weeksAway: 9))
+    }
+
+    // MARK: - Dashboard wiring
+
+    private func profile(variety: TrainingVariety?, setups: [GymSetup]?) -> UserProfile {
+        var p = UserProfile(experienceLevel: .intermediate, goals: [.hypertrophy], availableEquipment: Equipment.allCases,
+                            trainingDaysPerWeek: 3, sessionDurationMinutes: 60, injuries: [], bodyWeightKg: nil, heightCm: nil,
+                            dateOfBirth: nil, unitSystem: .metric)
+        p.trainingVariety = variety
+        p.gymSetups = setups
+        return p
+    }
+
+    func testDashboardWiringUsesDefaultGymStallsAndVariety() {
+        let p = plan([pushDay])
+        let stall = ProgressionSuggestion(exerciseId: "cable-fly", suggestedWeight: 20, suggestedRepsMin: 12,
+                                          suggestedRepsMax: 15, reason: .stall(stuckKg: 22, sessions: 3))
+        let suggestions = [PlanSlotSuggestion(dayId: "day-1", dayName: "Day 1",
+                                              planned: pushDay.exerciseGroups[2].exercises[0], suggestion: stall)]
+        // Default setup has no cables; a second setup that does must be ignored.
+        let setups = [
+            GymSetup(id: "home", name: "Home", equipment: [.dumbbell, .bench, .bodyweight], isDefault: true),
+            GymSetup(id: "gym", name: "Gym", equipment: Equipment.allCases, isDefault: false),
+        ]
+        let proposal = DashboardViewModel.rotationProposal(
+            plan: p, profile: profile(variety: nil, setups: setups), exercises: Array(catalog.values),
+            sessions: sessions(of: pushDay, count: 6), slotSuggestions: suggestions, now: now
+        )
+        XCTAssertEqual(proposal.variety, .balanced) // nil = balanced
+        XCTAssertEqual(proposal.swaps.map(\.fromExerciseId), ["cable-fly"]) // the stalled slot goes first
+        XCTAssertEqual(proposal.swaps.first?.toExerciseId, "db-fly") // pec-deck needs machines
+
+        let consistent = DashboardViewModel.rotationProposal(
+            plan: p, profile: profile(variety: .consistent, setups: setups), exercises: Array(catalog.values),
+            sessions: sessions(of: pushDay, count: 6), slotSuggestions: suggestions, now: now
+        )
+        XCTAssertTrue(consistent.swaps.isEmpty)
     }
 }

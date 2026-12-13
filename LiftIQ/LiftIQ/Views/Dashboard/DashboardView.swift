@@ -107,23 +107,18 @@ struct DashboardView: View {
     /// Keep going at a block's end: offer fresh accessories when the lifter's
     /// Program Variety rotates and there's something worth rotating, else
     /// start the next block exactly as before.
-    private func keepGoingFromBlockReview(_ plan: WorkoutPlan) {
-        let profile = dependencies.authService.currentUser?.profile
-        let proposal = ExerciseRotation.propose(
+    private func keepGoingFromBlockReview(_ plan: WorkoutPlan) async {
+        let proposal = await viewModel.rotationProposal(
             plan: plan,
-            variety: profile?.effectiveTrainingVariety ?? .balanced,
-            equipment: Set(profile?.effectiveGymSetup.equipment ?? []),
-            exercises: Dictionary(
-                dependencies.exerciseService.exercises.map { ($0.id, $0) },
-                uniquingKeysWith: { first, _ in first }
-            ),
-            preferences: profile?.exercisePreferences ?? [:],
-            sessions: viewModel.completedSessions,
-            stalledSlotIds: Set(viewModel.slotSuggestions.filter(\.suggestion.isStalled).map(\.planned.id)),
-            freshSince: plan.effectiveBlockStart
+            profile: dependencies.authService.currentUser?.profile,
+            exerciseService: dependencies.exerciseService
         )
         guard !proposal.swaps.isEmpty else {
-            Task { await keepGoing(plan) }
+            if proposal.variety != .consistent {
+                let reason = dependencies.exerciseService.exercises.isEmpty ? "catalog" : "none_eligible"
+                dependencies.betaEvents.log("block_rotation_action", ["action": "skipped", "offered": 0, "reason": reason])
+            }
+            await keepGoing(plan)
             return
         }
         dependencies.betaEvents.log("block_rotation_action", ["action": "shown", "offered": proposal.swaps.count])
@@ -409,7 +404,7 @@ struct DashboardView: View {
                     plan: plan,
                     onKeepGoing: {
                         dependencies.betaEvents.log("block_review_action", ["action": "keep"])
-                        keepGoingFromBlockReview(plan)
+                        Task { await keepGoingFromBlockReview(plan) }
                     },
                     onPlanModified: { modified in
                         dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
