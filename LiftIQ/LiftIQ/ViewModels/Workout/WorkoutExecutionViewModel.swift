@@ -646,7 +646,8 @@ final class WorkoutExecutionViewModel: Identifiable {
         var weightDisplay = Double(input.weight) ?? 0
         var reps = Int(input.reps) ?? 0
         var heldSeconds = Int(input.duration) ?? 0
-        let rpe = Double(input.rpe)
+        // RPE is opt-in ("Log RPE"); with it off a set never carries one.
+        let rpe = logsRPE ? Double(input.rpe) : nil
 
         let exerciseId = session.exerciseLogs[exerciseLogIndex].exerciseId
         let mode = trackingMode(forExerciseId: exerciseId)
@@ -737,11 +738,23 @@ final class WorkoutExecutionViewModel: Identifiable {
         session.exerciseLogs[exerciseLogIndex].sets[setIndex].rpe = rpe
         session.exerciseLogs[exerciseLogIndex].sets[setIndex].completedAt = Date()
 
+        let blockOnScreen = activeBlockIndex
         completedSetIds.insert(setId)
+        if preferredSetId == setId { preferredSetId = nil }
+        let finishedExercise = advanceFocusIfFinished(
+            afterCompletingLogIndex: exerciseLogIndex,
+            blockOnScreen: blockOnScreen
+        )
+        coachMessage = feedbackMessage(
+            exerciseLogIndex: exerciseLogIndex,
+            setIndex: setIndex,
+            finishedExercise: finishedExercise
+        )
 
         // Feedback and rest start immediately; PR detection and persistence
         // follow so a slow connection never delays the gym-floor loop.
         Haptics.medium()
+        if finishedExercise { Haptics.success() }
         let restInfo = restDuration(forExerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
         if restInfo.shouldTrigger {
             restTimer.start(seconds: restInfo.seconds)   // callback syncs the activity
@@ -769,6 +782,18 @@ final class WorkoutExecutionViewModel: Identifiable {
                     session.exerciseLogs[exerciseLogIndex].sets[setIndex].personalRecordIds = prs.map(\.id)
                     sessionPRs.append(contentsOf: prs)
                     newPR = prs.first
+                    // The record outranks the routine set feedback.
+                    coachMessage = CoachVoice.personalRecord(
+                        exercise: exerciseLog.exerciseName,
+                        record: WorkoutFocus.loggedDescription(
+                            weightKg: setLog.weightKg,
+                            reps: setLog.reps,
+                            heldSeconds: setLog.heldSeconds,
+                            tracksTime: mode.tracksTime,
+                            unit: unitSystem
+                        ),
+                        seed: session.id + setLog.id + "pr"
+                    )
                     Haptics.success()
                 }
             } catch {
@@ -1878,6 +1903,464 @@ final class WorkoutExecutionViewModel: Identifiable {
         let group = templateGroups[groupIndex]
         let restSeconds = userRestOverride ?? group.restBetweenRoundsSeconds ?? userDefaultRestSeconds
         return (true, restSeconds)
+    }
+
+    // MARK: - Focused layout (workout mode)
+
+    /// The exercise on screen, by log id so removals and merges can't leave
+    /// it pointing at the wrong row. Nil means "the first unfinished one".
+    /// Set by tapping a finished or upcoming row, and by auto-advance.
+    var activeExerciseLogId: String?
+    /// A set the lifter tapped in the table to log next; otherwise the
+    /// current set follows gym-floor order.
+    var preferredSetId: String?
+    /// One line of coach feedback for the toast. The view clears it.
+    var coachMessage: String?
+    /// Mirrors the device-local "Log RPE" setting
+    /// (`WorkoutPreferences.logRPEKey`, off by default). Off: completed sets
+    /// carry no RPE even if an old value sits in the input.
+    var logsRPE = false
+
+    /// The session as focused-mode units: one exercise, or a superset group.
+    var exerciseBlocks: [WorkoutFocus.Block] {
+        WorkoutFocus.blocks(
+            logCount: session.exerciseLogs.count,
+            groupMap: exerciseGroupMap,
+            groups: templateGroups
+        )
+    }
+
+    var activeBlockIndex: Int? {
+        WorkoutFocus.activeBlockIndex(
+            blocks: exerciseBlocks,
+            logs: session.exerciseLogs,
+            completed: completedSetIds,
+            pinnedLogId: activeExerciseLogId
+        )
+    }
+
+    var activeBlock: WorkoutFocus.Block? {
+        let blocks = exerciseBlocks
+        guard let index = activeBlockIndex, blocks.indices.contains(index) else { return nil }
+        return blocks[index]
+    }
+
+    /// The set the current-set panel is for; nil when the active block is
+    /// done (a reopened finished exercise, or everything logged).
+    var currentSetRef: WorkoutFocus.SetRef? {
+        guard let block = activeBlock else { return nil }
+        return WorkoutFocus.currentSet(
+            in: block,
+            logs: session.exerciseLogs,
+            completed: completedSetIds,
+            preferredSetId: preferredSetId
+        )
+    }
+
+    func isFinished(_ block: WorkoutFocus.Block) -> Bool {
+        WorkoutFocus.isFinished(block, logs: session.exerciseLogs, completed: completedSetIds)
+    }
+
+    func isLogFinished(_ exerciseLogIndex: Int) -> Bool {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex) else { return true }
+        return WorkoutFocus.isFinished(session.exerciseLogs[exerciseLogIndex], completed: completedSetIds)
+    }
+
+    /// Makes a block the active one (tapping a finished or Up next row).
+    func activateBlock(at blockIndex: Int) {
+        let blocks = exerciseBlocks
+        guard blocks.indices.contains(blockIndex),
+              let first = blocks[blockIndex].logIndices.first,
+              session.exerciseLogs.indices.contains(first) else { return }
+        activeExerciseLogId = session.exerciseLogs[first].id
+        preferredSetId = nil
+    }
+
+    /// Picks an open set in the active exercise as the one to log next.
+    func selectSet(exerciseLogIndex: Int, setIndex: Int) {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return }
+        let set = session.exerciseLogs[exerciseLogIndex].sets[setIndex]
+        guard !completedSetIds.contains(set.id) else { return }
+        activeExerciseLogId = session.exerciseLogs[exerciseLogIndex].id
+        preferredSetId = set.id
+    }
+
+    /// After a set lands: when it finished the block that was on screen,
+    /// move to the next unfinished block (wrapping to skipped ones). Returns
+    /// whether the completed set finished its exercise block.
+    private func advanceFocusIfFinished(afterCompletingLogIndex logIndex: Int, blockOnScreen: Int?) -> Bool {
+        let blocks = exerciseBlocks
+        guard let blockIndex = blocks.firstIndex(where: { $0.logIndices.contains(logIndex) }),
+              WorkoutFocus.isFinished(blocks[blockIndex], logs: session.exerciseLogs, completed: completedSetIds)
+        else { return false }
+        guard blockOnScreen == nil || blockOnScreen == blockIndex else { return true }
+        if let next = WorkoutFocus.nextUnfinishedBlockIndex(
+            after: blockIndex,
+            blocks: blocks,
+            logs: session.exerciseLogs,
+            completed: completedSetIds
+        ), let first = blocks[next].logIndices.first, session.exerciseLogs.indices.contains(first) {
+            activeExerciseLogId = session.exerciseLogs[first].id
+        } else {
+            activeExerciseLogId = nil
+        }
+        preferredSetId = nil
+        return true
+    }
+
+    // MARK: Current-set values
+
+    /// What an empty field shows, in `completeSet`'s adoption order:
+    /// suggestion → previous-session set → plan target. Display units.
+    func ghostInput(exerciseLogIndex: Int, setIndex: Int) -> SetInput {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return SetInput() }
+        let set = session.exerciseLogs[exerciseLogIndex].sets[setIndex]
+        let suggested = suggestedSetInputs[set.id] ?? SetInput()
+        let previous = previousSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        var ghost = SetInput()
+
+        if let w = Double(suggested.weight), w > 0 {
+            ghost.weight = suggested.weight
+        } else if let previous, previous.weightKg > 0 {
+            ghost.weight = UnitConversionService.convertWeight(previous.weightKg, to: unitSystem).formatted(decimals: 1)
+        }
+
+        if let r = Int(suggested.reps), r > 0 {
+            ghost.reps = suggested.reps
+        } else if let previous, previous.reps > 0 {
+            ghost.reps = "\(previous.reps)"
+        } else if let target = targetReps(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) {
+            ghost.reps = "\(target)"
+        }
+
+        if let d = Int(suggested.duration), d > 0 {
+            ghost.duration = suggested.duration
+        } else if let previous, previous.heldSeconds > 0 {
+            ghost.duration = "\(previous.heldSeconds)"
+        } else if let target = targetHoldSeconds(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) {
+            ghost.duration = "\(target)"
+        }
+        return ghost
+    }
+
+    private func setId(exerciseLogIndex: Int, setIndex: Int) -> String? {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return nil }
+        return session.exerciseLogs[exerciseLogIndex].sets[setIndex].id
+    }
+
+    /// One weight stepper tap (5 lb / 2.5 kg) from whatever the field shows.
+    /// Writes into `setInputs`, so the number becomes the lifter's own.
+    /// Stepping to zero clears the field (the ghost shows again).
+    func stepWeight(exerciseLogIndex: Int, setIndex: Int, direction: Int) {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return }
+        let typed = setInputs[id]?.weight ?? ""
+        let shown = typed.isEmpty ? ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).weight : typed
+        let next = WorkoutFocus.stepped(
+            Double(shown) ?? 0,
+            by: Double(direction) * WorkoutFocus.weightStep(for: unitSystem)
+        )
+        setInputs[setId: id].weight = next > 0 ? next.formatted(decimals: 1) : ""
+    }
+
+    /// One rep per tap; never below 1.
+    func stepReps(exerciseLogIndex: Int, setIndex: Int, direction: Int) {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return }
+        let typed = setInputs[id]?.reps ?? ""
+        let shown = typed.isEmpty ? ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).reps : typed
+        let next = max(1, (Int(shown) ?? 0) + direction * WorkoutFocus.repStep)
+        setInputs[setId: id].reps = "\(next)"
+    }
+
+    /// Five seconds per tap for a hold; never below one step, never past
+    /// the typo cap.
+    func stepDuration(exerciseLogIndex: Int, setIndex: Int, direction: Int) {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return }
+        let typed = setInputs[id]?.duration ?? ""
+        let shown = typed.isEmpty ? ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).duration : typed
+        let next = min(
+            Constants.maxHoldSeconds,
+            max(WorkoutFocus.holdStepSeconds, (Int(shown) ?? 0) + direction * WorkoutFocus.holdStepSeconds)
+        )
+        setInputs[setId: id].duration = "\(next)"
+    }
+
+    /// Whether the panel shows a weight column: always for loaded lifts;
+    /// for bodyweight and band work only once there is load to show.
+    func showsWeight(exerciseLogIndex: Int, setIndex: Int) -> Bool {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return true }
+        let exerciseId = session.exerciseLogs[exerciseLogIndex].exerciseId
+        if trackingMode(forExerciseId: exerciseId).requiresWeight { return true }
+        return !(setInputs[id]?.weight ?? "").isEmpty
+            || !ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).weight.isEmpty
+    }
+
+    /// Sets (or, tapping the same value again, clears) the set's RPE.
+    func setRPE(_ value: Int, exerciseLogIndex: Int, setIndex: Int) {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return }
+        let current = Double(setInputs[id]?.rpe ?? "").map { Int($0.rounded()) }
+        setInputs[setId: id].rpe = current == value ? "" : "\(value)"
+    }
+
+    // MARK: Labels and coach lines
+
+    /// "Exercise 2 of 6", or "Superset · A of 2" inside a group.
+    func positionLabel(forLogIndex logIndex: Int) -> String {
+        if let block = exerciseBlocks.first(where: { $0.logIndices.contains(logIndex) }),
+           block.isGrouped,
+           let position = block.logIndices.firstIndex(of: logIndex) {
+            let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            let letter = position < letters.count ? String(letters[position]) : "\(position + 1)"
+            let name = block.groupIndex.flatMap { $0 < templateGroups.count ? templateGroups[$0].groupType.displayName : nil } ?? "Superset"
+            return "\(name) · \(letter) of \(block.logIndices.count)"
+        }
+        return "Exercise \(logIndex + 1) of \(session.exerciseLogs.count)"
+    }
+
+    /// "up 5 lb today" when progression raised the weight; nil otherwise.
+    func todayChangeLabel(forLogIndex logIndex: Int) -> String? {
+        guard session.exerciseLogs.indices.contains(logIndex),
+              let suggestion = progressionSuggestions[session.exerciseLogs[logIndex].exerciseId],
+              case .increase(let previousTopKg) = suggestion.reason else { return nil }
+        let delta = UnitConversionService.convertWeight(suggestion.suggestedWeight, to: unitSystem)
+            - UnitConversionService.convertWeight(previousTopKg, to: unitSystem)
+        guard delta > 0.001 else { return nil }
+        return "up \(delta.formatted(decimals: 1)) \(UnitConversionService.weightLabel(for: unitSystem)) today"
+    }
+
+    /// The prescribed range a working set is judged against: reps, or
+    /// seconds for a hold.
+    func prescribedRange(forExerciseId exerciseId: String) -> (min: Int, max: Int)? {
+        if trackingMode(forExerciseId: exerciseId).tracksTime {
+            return holdPrescription(forExerciseId: exerciseId)
+        }
+        guard let planned = plannedExercise(for: exerciseId), planned.repsMin > 0 else { return nil }
+        return (planned.repsMin, max(planned.repsMin, planned.repsMax))
+    }
+
+    /// One coach line about last time, under the active exercise's name.
+    func coachLine(forLogIndex logIndex: Int) -> String? {
+        guard session.exerciseLogs.indices.contains(logIndex) else { return nil }
+        let log = session.exerciseLogs[logIndex]
+        let seed = session.id + log.id
+        let mode = trackingMode(forExerciseId: log.exerciseId)
+        guard let previous = previousLogs[log.exerciseId] else {
+            guard let range = prescribedRange(forExerciseId: log.exerciseId) else { return nil }
+            let span = range.min == range.max ? "\(range.min)" : "\(range.min)-\(range.max)"
+            return CoachVoice.firstTime(targetReps: mode.tracksTime ? "\(span)s" : span, seed: seed)
+        }
+        let lastTime = Self.workSummary(previous, tracksTime: mode.tracksTime, unit: unitSystem)
+        guard let suggestion = progressionSuggestions[log.exerciseId] else {
+            return lastTime.isEmpty ? nil : "Last time \(lastTime)."
+        }
+        switch suggestion.reason {
+        case .increase(let previousTopKg)
+            where suggestion.suggestedWeight - previousTopKg <= weightIncrements.increment(for: exerciseDetails[log.exerciseId]) + 0.001:
+            return CoachVoice.weightUp(
+                exercise: log.exerciseName,
+                earnedWith: lastTime,
+                newWeight: suggestion.suggestedWeight.asWeight(unit: unitSystem),
+                seed: seed
+            )
+        case .holdNearTarget, .holdFloorMissed, .holdRebuilding:
+            // Same weight as last time: the before-exercise template. A
+            // suggestion lifted back to a recent best needs its own copy.
+            if let previousTopKg = Self.holdPreviousTopKg(suggestion.reason),
+               suggestion.suggestedWeight <= previousTopKg + 0.001, !lastTime.isEmpty {
+                return CoachVoice.beforeExercise(lastTime: lastTime, targetReps: suggestion.suggestedRepsMax, seed: seed)
+            }
+            return progressionCopy(suggestion)
+        default:
+            return progressionCopy(suggestion)
+        }
+    }
+
+    private static func holdPreviousTopKg(_ reason: ProgressionReason) -> Double? {
+        switch reason {
+        case .holdNearTarget(let kg, _, _), .holdFloorMissed(let kg, _, _), .holdRebuilding(let kg, _, _):
+            return kg
+        default:
+            return nil
+        }
+    }
+
+    /// "135 lb × 10, 9, 8", "12, 10, 9 reps" or "45s, 40s" — a log's
+    /// working sets as the coach reads them.
+    static func workSummary(_ log: ExerciseLog, tracksTime: Bool, unit: UnitSystem) -> String {
+        let working = log.sets.filter { $0.setType == .working && $0.hasLoggedWork }
+        guard !working.isEmpty else { return "" }
+        if tracksTime {
+            return working.map { Formatters.holdString(from: $0.heldSeconds) }.joined(separator: ", ")
+        }
+        let reps = working.map { "\($0.reps)" }.joined(separator: ", ")
+        let top = working.map(\.weightKg).max() ?? 0
+        guard top > 0 else { return "\(reps) reps" }
+        let display = UnitConversionService.convertWeight(top, to: unit).formatted(decimals: 1)
+        return "\(display) × \(reps)"
+    }
+
+    /// A finished exercise's one-line summary for its collapsed row.
+    func loggedSummary(forLogIndex logIndex: Int) -> String {
+        guard session.exerciseLogs.indices.contains(logIndex) else { return "" }
+        let log = session.exerciseLogs[logIndex]
+        let tracksTime = trackingMode(forExerciseId: log.exerciseId).tracksTime
+        let summary = Self.workSummary(log, tracksTime: tracksTime, unit: unitSystem)
+        if summary.isEmpty { return "Done" }
+        let top = log.sets.filter { $0.setType == .working && $0.hasLoggedWork }.map(\.weightKg).max() ?? 0
+        guard top > 0, !tracksTime, let cross = summary.range(of: " × ") else { return summary }
+        // "135 × 10, 9, 8" reads as "135 lb × 10, 9, 8" in the row.
+        return summary.replacingCharacters(
+            in: cross,
+            with: " \(UnitConversionService.weightLabel(for: unitSystem)) × "
+        )
+    }
+
+    /// "3 × 8-10" / "3 × 30-60s" for an Up next row.
+    func prescriptionSummary(forLogIndex logIndex: Int) -> String {
+        guard session.exerciseLogs.indices.contains(logIndex) else { return "" }
+        let log = session.exerciseLogs[logIndex]
+        let sets = log.sets.count { $0.setType == .working }
+        guard let range = prescribedRange(forExerciseId: log.exerciseId) else {
+            return "\(sets) set\(sets == 1 ? "" : "s")"
+        }
+        let span = range.min == range.max ? "\(range.min)" : "\(range.min)-\(range.max)"
+        return "\(sets) × \(span)\(trackingMode(forExerciseId: log.exerciseId).tracksTime ? "s" : "")"
+    }
+
+    /// "Set 2 of 3", "Warm-up 1 of 2", "Drop set", "Failure set".
+    func setTitle(exerciseLogIndex: Int, setIndex: Int) -> String {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return "" }
+        let log = session.exerciseLogs[exerciseLogIndex]
+        switch log.sets[setIndex].setType {
+        case .dropSet: return "Drop set"
+        case .failureSet: return "Failure set"
+        case .warmUp, .working: return WorkoutActivityStateBuilder.setName(in: log, setIndex: setIndex)
+        }
+    }
+
+    /// The panel's hint: "Edited" once the lifter changed a number,
+    /// otherwise where the suggestion comes from and the target.
+    func setHint(exerciseLogIndex: Int, setIndex: Int) -> String {
+        guard let id = setId(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return "" }
+        let input = setInputs[id] ?? SetInput()
+        if !input.weight.isEmpty || !input.reps.isEmpty || !input.duration.isEmpty {
+            return "Edited"
+        }
+        let log = session.exerciseLogs[exerciseLogIndex]
+        let set = log.sets[setIndex]
+        let tracksTime = trackingMode(forExerciseId: log.exerciseId).tracksTime
+        var target = ""
+        if set.setType == .working, let range = prescribedRange(forExerciseId: log.exerciseId) {
+            target = range.min == range.max
+                ? "target \(range.min)\(tracksTime ? "s" : "")"
+                : "target \(range.min) to \(range.max)\(tracksTime ? "s" : "")"
+        }
+        // A loaded lift with nothing to ghost is a first time: the lifter
+        // picks the weight, the reps are the plan's.
+        let ghost = ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        let needsWeight = trackingMode(forExerciseId: log.exerciseId).requiresWeight
+        let lead = needsWeight && ghost.weight.isEmpty ? "Pick a starting weight" : "Suggested"
+        return target.isEmpty ? lead : "\(lead), \(target)"
+    }
+
+    /// The toast line for a just-completed set: exercise finished, warm-ups
+    /// done, or where a working set landed against its range. Nil for drop
+    /// and failure sets and for sets with no prescription to judge.
+    func feedbackMessage(exerciseLogIndex: Int, setIndex: Int, finishedExercise: Bool) -> String? {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return nil }
+        let log = session.exerciseLogs[exerciseLogIndex]
+        let set = log.sets[setIndex]
+        let seed = session.id + set.id
+        let mode = trackingMode(forExerciseId: log.exerciseId)
+        let range = prescribedRange(forExerciseId: log.exerciseId)
+
+        if finishedExercise {
+            let allHit = range.map { range in
+                log.sets.filter { $0.setType == .working }.allSatisfy {
+                    (mode.tracksTime ? $0.heldSeconds : $0.reps) >= range.min
+                }
+            } ?? false
+            return CoachVoice.exerciseFinished(exercise: log.exerciseName, allSetsHit: allHit, seed: seed)
+        }
+
+        switch set.setType {
+        case .warmUp:
+            let warmUpsLeft = log.sets.contains { $0.setType == .warmUp && !completedSetIds.contains($0.id) }
+            return warmUpsLeft ? nil : CoachVoice.warmUpDone(seed: seed)
+        case .working:
+            guard let range else { return nil }
+            let value = mode.tracksTime ? set.heldSeconds : set.reps
+            let logged = WorkoutFocus.loggedDescription(
+                weightKg: set.weightKg,
+                reps: set.reps,
+                heldSeconds: set.heldSeconds,
+                tracksTime: mode.tracksTime,
+                unit: unitSystem
+            )
+            return CoachVoice.afterSet(
+                WorkoutFocus.setResult(value: value, min: range.min, max: range.max),
+                logged: logged,
+                seed: seed
+            )
+        case .dropSet, .failureSet:
+            return nil
+        }
+    }
+
+    /// Encouraging copy for the suggestion reasons the coach templates
+    /// don't cover (stalls, holds, bodyweight, back to a recent best):
+    /// what the lifter just did and exactly what moves them up.
+    func progressionCopy(_ s: ProgressionSuggestion) -> String {
+        let unit = unitSystem
+        let unitLabel = UnitConversionService.weightLabel(for: unit)
+        func weight(_ kg: Double) -> String {
+            "\(UnitConversionService.convertWeight(kg, to: unit).formatted(decimals: 1)) \(unitLabel)"
+        }
+        func reps(_ values: [Int]) -> String {
+            values.map(String.init).joined(separator: " · ")
+        }
+        func backToRecentBest(_ previousTopKg: Double) -> String? {
+            guard s.suggestedWeight > previousTopKg + 0.001 else { return nil }
+            return "back to **\(weight(s.suggestedWeight))**, your recent best"
+        }
+        let target = weight(s.suggestedWeight)
+
+        switch s.reason {
+        case .bodyweight:
+            return "Hit **\(s.suggestedRepsMax)** reps to progress."
+        case .hold(let bestSeconds, let targetSeconds):
+            let best = Formatters.holdString(from: bestSeconds)
+            let goal = Formatters.holdString(from: targetSeconds)
+            if targetSeconds > s.suggestedRepsMax {
+                return "Held \(best) last time. Add \(Constants.holdProgressionStepSeconds) seconds and go for **\(goal)**."
+            }
+            return "Held \(best) last time. Hold **\(goal)** to move up."
+        case .increase:
+            // More than one step up: the recent-best floor is pulling the
+            // lifter back up after a light week.
+            return "Back to **\(target)**, your recent best."
+        case .holdNearTarget(let previousTopKg, let topReps, _),
+             .holdRebuilding(let previousTopKg, let topReps, _):
+            if let back = backToRecentBest(previousTopKg) {
+                return "\(reps(topReps)) at \(weight(previousTopKg)) last time, so \(back)."
+            }
+            return "\(reps(topReps)) at \(target). Hit **\(s.suggestedRepsMax)** on your first set to move up."
+        case .holdFloorMissed(let previousTopKg, let topReps, let bestReps):
+            if let back = backToRecentBest(previousTopKg) {
+                return "\(reps(topReps)) at \(weight(previousTopKg)) last time, so \(back)."
+            }
+            if bestReps >= s.suggestedRepsMax {
+                return "Best set hit \(bestReps) at \(target). Keep every set at **\(s.suggestedRepsMin)** or more and you're up."
+            }
+            return "\(reps(topReps)) at \(target). Hit **\(s.suggestedRepsMax)** and keep every set at \(s.suggestedRepsMin) or more."
+        case .stall(let stuckKg, let sessions):
+            // A back-off probe, not an alarm; the stuck weight stays in view.
+            return "\(sessions) sessions at \(weight(stuckKg)). Try **\(target)** and build back up."
+        }
     }
 
     // MARK: - Group Info Helpers

@@ -1,142 +1,94 @@
 import SwiftUI
 
+/// Focused workout mode: one exercise (or superset group) at a time, the
+/// next set the biggest thing on screen. Finished exercises collapse to one
+/// muted row, upcoming ones stay compact under Up next, and the rest timer
+/// floats above the bottom edge. Which exercise is active, which set is
+/// current and every coach line come from the view model.
 struct WorkoutExecutionView: View {
     @Environment(AppDependencies.self) private var dependencies
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var viewModel: WorkoutExecutionViewModel
 
     @FocusState private var focusedSetField: SetFieldFocus?
     // Sticky for the session: a user who tucks the timer away wants it to
     // stay out of the way on later rests too.
     @State private var restTimerMinimized = false
+    /// Device-local "Log RPE" (off by default); mirrored into the VM.
+    @AppStorage(WorkoutPreferences.logRPEKey) private var logRPE = false
 
-    private static let supersetColors: [Color] = [.blue, .purple, .orange, .teal, .pink, .indigo]
+    private static let activeAnchor = "active-exercise"
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: .bottom) {
             Color.liftBackground
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                // Custom toolbar with the session progress bar attached, so
-                // the header reads as one surface.
-                VStack(spacing: 0) {
-                    toolbar
+                header
+                progressBar
 
-                    ProgressView(value: viewModel.progressFraction)
-                        .tint(Color.accentColor)
-                        .padding(.horizontal)
-                        .padding(.bottom, 10)
-                        .animation(.spring(response: 0.4, dampingFraction: 0.9), value: viewModel.progressFraction)
-                }
-                .background(Color.liftCardBackground)
-                .shadow(color: .black.opacity(0.05), radius: 6, y: 2)
-
-                // Session controls
-                HStack(spacing: 12) {
-                    Picker("Unit", selection: $viewModel.unitSystem) {
-                        Text("kg").tag(UnitSystem.metric)
-                        Text("lb").tag(UnitSystem.imperial)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 120)
-
-                    Spacer()
-
-                    if viewModel.workoutForAIModification != nil {
-                        Button {
-                            focusedSetField = nil
-                            viewModel.showingAIModify = true
-                        } label: {
-                            Label("Modify with AI", systemImage: "wand.and.stars")
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 44)
-                        }
-                        .foregroundStyle(Color.accentColor)
-                        .background(Color.accentColor.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 1)
-                        }
-                        .accessibilityLabel("Modify workout with AI")
-                    }
-                }
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-
-                if viewModel.isResumedStale {
-                    staleSessionBanner
-                }
-
-                // Exercise list
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 16) {
-                            exerciseList
+                        VStack(alignment: .leading, spacing: LiftLayout.space32) {
+                            if viewModel.isResumedStale {
+                                CoachBlock(
+                                    headline: "Looks like this ran long.",
+                                    message: "Finish will end it at your last set, not at the moment you noticed."
+                                )
+                            }
+
+                            if viewModel.isLoading {
+                                ProgressView()
+                                    .tint(Color.accentColor)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.top, LiftLayout.space40)
+                            } else {
+                                focusedContent
+                            }
                         }
-                        .padding(.horizontal)
+                        .padding(.horizontal, LiftLayout.workoutMargin)
+                        .padding(.top, LiftLayout.space16)
                         .padding(.bottom, restTimerBottomPadding)
                     }
                     .scrollDismissesKeyboard(.interactively)
                     .onChange(of: viewModel.isLoading) { _, isLoading in
-                        guard !isLoading,
-                              let target = viewModel.scrollToExerciseLogIndex else { return }
-                        Task { @MainActor in
-                            withAnimation {
-                                proxy.scrollTo(target, anchor: .top)
-                            }
-                            // Retry after layout settles; deep LazyVStack targets can
-                            // undershoot on the first pass while cells materialize.
-                            try? await Task.sleep(nanoseconds: 150_000_000)
-                            withAnimation {
-                                proxy.scrollTo(target, anchor: .top)
-                            }
-                            viewModel.scrollToExerciseLogIndex = nil
+                        // Deep link from a program day: open that exercise.
+                        guard !isLoading, let target = viewModel.scrollToExerciseLogIndex else { return }
+                        if let blockIndex = viewModel.exerciseBlocks.firstIndex(where: { $0.logIndices.contains(target) }) {
+                            viewModel.activateBlock(at: blockIndex)
+                        }
+                        viewModel.scrollToExerciseLogIndex = nil
+                    }
+                    .onChange(of: viewModel.activeBlockIndex) { _, _ in
+                        // A finished exercise collapses and the next one
+                        // opens; bring it to the top.
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.9)) {
+                            proxy.scrollTo(Self.activeAnchor, anchor: .top)
                         }
                     }
                 }
             }
 
-            // Rest timer overlay
             if viewModel.restTimer.isActive {
-                VStack {
-                    Spacer()
-                    RestTimerView(
-                        secondsRemaining: viewModel.restTimer.secondsRemaining,
-                        totalSeconds: viewModel.restTimer.totalSeconds,
-                        isMinimized: $restTimerMinimized,
-                        onSkip: { viewModel.skipRestTimer() },
-                        onAdjust: { viewModel.adjustRestTimer(by: $0) }
-                    )
-                    .padding(.bottom, 20)
-                }
-                .transition(.move(edge: .bottom))
-                .animation(.spring(response: 0.4), value: viewModel.restTimer.isActive)
+                RestTimerView(
+                    secondsRemaining: viewModel.restTimer.secondsRemaining,
+                    totalSeconds: viewModel.restTimer.totalSeconds,
+                    nextLabel: restNextLabel,
+                    isMinimized: $restTimerMinimized,
+                    onSkip: { viewModel.skipRestTimer() },
+                    onAdjust: { viewModel.adjustRestTimer(by: $0) }
+                )
+                .padding(.bottom, LiftLayout.space12)
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-
-            // PR celebration toast (non-blocking, pinned to the top)
-            VStack {
-                if let pr = viewModel.newPR {
-                    PRToastView(
-                        personalRecord: pr,
-                        unitSystem: viewModel.unitSystem,
-                        onDismiss: { viewModel.newPR = nil }
-                    )
-                    .padding(.horizontal)
-                    .id(pr.id)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                }
-                Spacer()
-            }
-            .animation(.spring(response: 0.4, dampingFraction: 0.8), value: viewModel.newPR?.id)
         }
-        // Attached once at screen level; attaching inside LazyVStack rows
-        // would duplicate the toolbar per materialized row.
+        .animation(.easeOut(duration: 0.25), value: viewModel.restTimer.isActive)
+        .coachToast(message: $viewModel.coachMessage)
+        // Attached once at screen level; attaching inside rows would
+        // duplicate the toolbar per row.
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Button {
@@ -262,6 +214,9 @@ struct WorkoutExecutionView: View {
             // dropped by the settings check while permission is undecided.
             viewModel.scheduleSessionReminderIfNeeded()
         }
+        .onChange(of: logRPE, initial: true) { _, isOn in
+            viewModel.logsRPE = isOn
+        }
         .onDisappear {
             viewModel.stopTimers()
         }
@@ -274,183 +229,291 @@ struct WorkoutExecutionView: View {
         }
     }
 
-    private var staleSessionBanner: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "clock.badge.exclamationmark")
-                .foregroundStyle(Color.liftWarning)
-            Text("Looks like this ran long. Finish will end it at your last set.")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.liftWarning.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal)
-        .padding(.bottom, 8)
-    }
+    // MARK: - Header
 
-    private var restTimerBottomPadding: CGFloat {
-        guard viewModel.restTimer.isActive else { return 20 }
-        return restTimerMinimized ? 96 : 280
-    }
+    private var header: some View {
+        HStack(spacing: LiftLayout.space8) {
+            Button {
+                focusedSetField = nil
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(.body, weight: .semibold))
+                    .foregroundStyle(Color.liftText)
+                    .frame(width: LiftLayout.minTouchTarget, height: LiftLayout.minTouchTarget)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Minimize workout")
+            .accessibilityHint("The workout keeps running. Resume it from Today.")
 
-    // MARK: - Toolbar
-
-    private var toolbar: some View {
-        HStack {
-            // Elapsed time
-            HStack(spacing: 4) {
-                Image(systemName: "clock")
-                    .font(.caption)
-                    .symbolRenderingMode(.hierarchical)
-                Text(viewModel.elapsedFormatted)
-                    .font(.subheadline.weight(.medium).monospacedDigit())
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewModel.session.workoutName)
+                    .font(.hexDisplay(22, relativeTo: .headline))
+                    .textCase(.uppercase)
+                    .foregroundStyle(Color.liftText)
+                    .lineLimit(1)
+                Text("\(viewModel.elapsedFormatted) · \(viewModel.completedSetsCount) of \(viewModel.totalSetsCount) sets")
+                    .hexStyle(.secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.liftTextMuted)
                     .contentTransition(.numericText())
+                    .lineLimit(1)
             }
-            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
 
-            Spacer()
+            Spacer(minLength: LiftLayout.space8)
 
-            // Workout name
-            Text(viewModel.session.workoutName)
-                .font(.hexDisplay(20, relativeTo: .headline))
-                .textCase(.uppercase)
-                .lineLimit(1)
+            optionsMenu
 
-            Spacer()
-
-            // Finish + menu
-            HStack(spacing: 12) {
-                Menu {
-                    Button(role: .destructive) {
-                        viewModel.showingAbandonConfirmation = true
-                    } label: {
-                        Label("Abandon Workout", systemImage: "xmark.circle")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityLabel("Workout options")
-
-                Button {
-                    Task {
-                        await viewModel.finishWorkout()
-                    }
-                } label: {
-                    Text("Finish")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(Color.liftButtonFill)
-                        .foregroundStyle(.white)
-                        .clipShape(Capsule())
-                }
+            Button {
+                focusedSetField = nil
+                Task { await viewModel.finishWorkout() }
+            } label: {
+                Text("Finish")
+                    .font(.system(.subheadline, weight: .semibold))
+                    .foregroundStyle(Color.liftText)
+                    .padding(.horizontal, LiftLayout.space16)
+                    .frame(minHeight: LiftLayout.minTouchTarget)
+                    .background(Capsule().fill(Color.liftSurfaceRaised))
+                    .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint("Ends the workout and shows the summary")
         }
-        .padding(.horizontal)
-        .padding(.top, 12)
-        .padding(.bottom, 10)
+        .padding(.leading, LiftLayout.workoutMargin - 12)
+        .padding(.trailing, LiftLayout.workoutMargin)
+        .padding(.vertical, LiftLayout.space8)
     }
 
-    // MARK: - Exercise List
+    /// Units, Log RPE, Change today's workout, Abandon workout.
+    private var optionsMenu: some View {
+        Menu {
+            Picker("Units", selection: $viewModel.unitSystem) {
+                Text("lb").tag(UnitSystem.imperial)
+                Text("kg").tag(UnitSystem.metric)
+            }
+            .pickerStyle(.menu)
+
+            Toggle("Log RPE", isOn: $logRPE)
+
+            if viewModel.workoutForAIModification != nil {
+                Button {
+                    focusedSetField = nil
+                    viewModel.showingAIModify = true
+                } label: {
+                    Label("Change today's workout", systemImage: "slider.horizontal.3")
+                }
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                viewModel.showingAbandonConfirmation = true
+            } label: {
+                Label("Abandon workout", systemImage: "xmark.circle")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(Color.liftText)
+                .frame(width: LiftLayout.minTouchTarget, height: LiftLayout.minTouchTarget)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Workout options")
+    }
+
+    /// 3 pt accent bar on the line colour.
+    private var progressBar: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.liftLine)
+                Rectangle()
+                    .fill(Color.accentColor)
+                    .frame(width: geometry.size.width * viewModel.progressFraction)
+            }
+        }
+        .frame(height: 3)
+        .animation(.spring(response: 0.4, dampingFraction: 0.9), value: viewModel.progressFraction)
+        .accessibilityElement()
+        .accessibilityLabel("Workout progress")
+        .accessibilityValue("\(viewModel.completedSetsCount) of \(viewModel.totalSetsCount) sets")
+    }
+
+    // MARK: - Focused content
 
     @ViewBuilder
-    private var exerciseList: some View {
-        if viewModel.isLoading {
-            ProgressView()
-                .padding(.top, 40)
-        } else {
-            // Group exercises by their group index for rendering
-            let grouped = groupedExerciseLogs()
-            ForEach(grouped, id: \.groupIndex) { group in
-                VStack(spacing: 8) {
-                    // Group header for non-straight groups
-                    if group.groupType != .straight {
-                        HStack {
-                            Label(group.groupType.displayName, systemImage: "arrow.triangle.2.circlepath")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(supersetColor(for: group.groupIndex))
-                            Spacer()
-                        }
-                        .padding(.horizontal, 4)
-                    }
+    private var focusedContent: some View {
+        let blocks = viewModel.exerciseBlocks
+        let active = viewModel.activeBlockIndex
+        let finished = blocks.indices.filter { $0 != active && viewModel.isFinished(blocks[$0]) }
+        let upcoming = blocks.indices.filter { $0 != active && !viewModel.isFinished(blocks[$0]) }
 
-                    // Exercise cards
-                    ForEach(group.exerciseLogIndices, id: \.self) { logIndex in
-                        ExerciseCardView(
-                            viewModel: viewModel,
-                            exerciseLogIndex: logIndex,
-                            groupColor: group.groupType != .straight
-                                ? supersetColor(for: group.groupIndex)
-                                : nil,
-                            focusedField: $focusedSetField
-                        )
-                        .id(logIndex)
+        if !finished.isEmpty {
+            VStack(spacing: 0) {
+                ForEach(finished, id: \.self) { blockIndex in
+                    ForEach(blocks[blockIndex].logIndices, id: \.self) { logIndex in
+                        Button {
+                            activate(blockIndex)
+                        } label: {
+                            finishedRow(logIndex)
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
+        }
+
+        if let active, blocks.indices.contains(active) {
+            activeBlockView(blocks[active])
+                .id(Self.activeAnchor)
+        } else {
+            allDone
+                .id(Self.activeAnchor)
+        }
+
+        if !upcoming.isEmpty {
+            VStack(alignment: .leading, spacing: LiftLayout.space4) {
+                SectionLabel("Up next", isLive: true)
+                ForEach(upcoming, id: \.self) { blockIndex in
+                    Button {
+                        activate(blockIndex)
+                    } label: {
+                        upNextBlock(blocks[blockIndex])
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Makes this the active exercise")
+                }
+            }
+        }
+    }
+
+    private func activate(_ blockIndex: Int) {
+        focusedSetField = nil
+        withAnimation(reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.4, dampingFraction: 0.85)) {
+            viewModel.activateBlock(at: blockIndex)
+        }
+    }
+
+    private func activeBlockView(_ block: WorkoutFocus.Block) -> some View {
+        let current = viewModel.currentSetRef
+        let members = block.logIndices.filter { viewModel.session.exerciseLogs.indices.contains($0) }
+        return VStack(alignment: .leading, spacing: LiftLayout.space32) {
+            ForEach(members, id: \.self) { logIndex in
+                // In a superset the member whose turn it is gets the panel;
+                // a finished block reopened shows its first member in full.
+                let isCurrent = current.map { $0.logIndex == logIndex } ?? (logIndex == members.first)
+                ExerciseCardView(
+                    viewModel: viewModel,
+                    exerciseLogIndex: logIndex,
+                    isCurrent: isCurrent,
+                    focusedField: $focusedSetField
+                )
+            }
+        }
+    }
+
+    /// Orange check, name, and what was logged. Tapping reopens it.
+    private func finishedRow(_ logIndex: Int) -> some View {
+        let name = viewModel.session.exerciseLogs.indices.contains(logIndex)
+            ? viewModel.session.exerciseLogs[logIndex].exerciseName : ""
+        let summary = viewModel.loggedSummary(forLogIndex: logIndex)
+        return VStack(spacing: 0) {
+            HStack(spacing: LiftLayout.space12) {
+                Image(systemName: "checkmark")
+                    .font(.system(.subheadline, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+                Text(name)
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftTextMuted)
+                    .lineLimit(1)
+                Spacer(minLength: LiftLayout.space8)
+                Text(summary)
+                    .hexStyle(.secondary)
+                    .monospacedDigit()
+                    .foregroundStyle(Color.liftTextMuted)
+                    .lineLimit(1)
+            }
+            .frame(minHeight: LiftLayout.minTouchTarget)
+            Hairline()
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name), done, \(summary)")
+        .accessibilityHint("Reopens this exercise")
+    }
+
+    /// Compact rows; a thin secondary bar ties a superset together.
+    private func upNextBlock(_ block: WorkoutFocus.Block) -> some View {
+        let members = block.logIndices.filter { viewModel.session.exerciseLogs.indices.contains($0) }
+        return HStack(spacing: LiftLayout.space12) {
+            if block.isGrouped {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(Color.liftSecondary)
+                    .frame(width: 2)
+                    .padding(.vertical, LiftLayout.space8)
+                    .accessibilityHidden(true)
+            }
+            VStack(spacing: 0) {
+                ForEach(members, id: \.self) { logIndex in
+                    HexListRow(
+                        number: "\(logIndex + 1)",
+                        title: viewModel.session.exerciseLogs[logIndex].exerciseName,
+                        detail: viewModel.prescriptionSummary(forLogIndex: logIndex)
+                    )
+                }
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var allDone: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space16) {
+            SectionLabel("All sets logged", isLive: true)
+            Text("That's the lot.")
+                .hexStyle(.displayL)
+                .foregroundStyle(Color.liftText)
+            Text("Finish whenever you're ready. Tap an exercise above to add a set.")
+                .hexStyle(.body)
+                .foregroundStyle(Color.liftTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Finish workout") {
+                Task { await viewModel.finishWorkout() }
+            }
+            .buttonStyle(.liftFilled)
         }
     }
 
     // MARK: - Helpers
 
-    private struct ExerciseGroupInfo: Identifiable {
-        let groupIndex: Int
-        let groupType: GroupType
-        let exerciseLogIndices: [Int]
-        var id: Int { groupIndex }
+    private var restTimerBottomPadding: CGFloat {
+        guard viewModel.restTimer.isActive else { return LiftLayout.space40 }
+        return restTimerMinimized ? 96 : 180
     }
 
-    private func groupedExerciseLogs() -> [ExerciseGroupInfo] {
-        var groups: [ExerciseGroupInfo] = []
-        var seen = Set<Int>()
-
-        for logIndex in viewModel.session.exerciseLogs.indices {
-            let gi = viewModel.groupIndex(for: logIndex) ?? logIndex + 1000
-            if seen.contains(gi) { continue }
-            seen.insert(gi)
-
-            let indices = viewModel.exerciseLogIndices(forGroupIndex: gi)
-            let gt = viewModel.groupType(for: logIndex)
-
-            // For recovered sessions without group data, treat as straight
-            if indices.isEmpty {
-                groups.append(ExerciseGroupInfo(
-                    groupIndex: gi,
-                    groupType: .straight,
-                    exerciseLogIndices: [logIndex]
-                ))
-            } else {
-                groups.append(ExerciseGroupInfo(
-                    groupIndex: gi,
-                    groupType: gt,
-                    exerciseLogIndices: indices
-                ))
-            }
-        }
-        return groups
-    }
-
-    private func supersetColor(for groupIndex: Int) -> Color {
-        Self.supersetColors[groupIndex % Self.supersetColors.count]
+    /// "Next: Set 2 of 3, Bench Press" for the rest bar.
+    private var restNextLabel: String? {
+        guard let ref = viewModel.currentSetRef,
+              viewModel.session.exerciseLogs.indices.contains(ref.logIndex) else { return nil }
+        let name = viewModel.session.exerciseLogs[ref.logIndex].exerciseName
+        return "Next: \(viewModel.setTitle(exerciseLogIndex: ref.logIndex, setIndex: ref.setIndex)), \(name)"
     }
 
     // MARK: - Keyboard Focus Navigation
 
+    // Only the current set has fields now: weight, then reps (or seconds).
+
     private var previousFocusTarget: SetFieldFocus? {
-        focusedSetField.flatMap {
-            SetFieldFocus.previous(before: $0, in: viewModel.session.exerciseLogs)
-        }
+        guard let focused = focusedSetField, focused.field != .weight,
+              viewModel.showsWeight(exerciseLogIndex: focused.exerciseLogIndex, setIndex: focused.setIndex)
+        else { return nil }
+        return SetFieldFocus(exerciseLogIndex: focused.exerciseLogIndex, setIndex: focused.setIndex, field: .weight)
     }
 
     private var nextFocusTarget: SetFieldFocus? {
-        focusedSetField.flatMap {
-            SetFieldFocus.next(after: $0, in: viewModel.session.exerciseLogs)
-        }
+        guard let focused = focusedSetField, focused.field == .weight else { return nil }
+        return SetFieldFocus(exerciseLogIndex: focused.exerciseLogIndex, setIndex: focused.setIndex, field: .reps)
     }
 }
 

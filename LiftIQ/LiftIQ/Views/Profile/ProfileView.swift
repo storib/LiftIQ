@@ -16,6 +16,8 @@ struct ProfileView: View {
     @State private var sessionReminderEnabled = SessionReminderScheduler.isEnabled
     @State private var liveActivityEnabled = WorkoutLiveActivityController.isEnabled
     @State private var betaEventsEnabled = BetaEventLogger.isEnabled
+    /// Device-local; the workout screen's three-dot menu writes the same key.
+    @AppStorage(WorkoutPreferences.logRPEKey) private var logRPE = false
     /// 0 means "never ask" — the switch-it-up checkpoint is opt-in.
     @State private var programRefreshWeeks: Int = 0
 
@@ -94,6 +96,7 @@ struct ProfileView: View {
                             Text("Every \(weeks) weeks").tag(weeks)
                         }
                     }
+                    Toggle("Log RPE", isOn: $logRPE)
                     Toggle("Long Workout Reminder", isOn: $sessionReminderEnabled)
                     Toggle("Show Workout on Lock Screen", isOn: $liveActivityEnabled)
                     if restAlertsDenied {

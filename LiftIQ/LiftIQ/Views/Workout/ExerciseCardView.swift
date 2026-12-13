@@ -1,14 +1,21 @@
 import SwiftUI
 
+/// The active exercise in workout mode: "Exercise 2 of 6" label and today's
+/// change, the name in Display L, one coach line about last time, the set
+/// table and — when this exercise owns the current set — the current-set
+/// panel with Swap / Form & video / Note, then a "More" row (add or remove
+/// a set, remove the exercise).
+///
+/// Inside a superset every member renders here; the one whose turn it is
+/// is `isCurrent` and gets the panel, its partner shows compact.
 struct ExerciseCardView: View {
-    @Environment(\.colorScheme) private var colorScheme
-
     @Bindable var viewModel: WorkoutExecutionViewModel
     let exerciseLogIndex: Int
-    let groupColor: Color?
+    let isCurrent: Bool
     var focusedField: FocusState<SetFieldFocus?>.Binding
 
-    @State private var showGuidance = false
+    @State private var showingGuidance = false
+    @State private var showingNote = false
     @State private var showingRemoveConfirmation = false
 
     /// Nil when the index no longer addresses a log — a removal shrinks
@@ -24,256 +31,74 @@ struct ExerciseCardView: View {
         exerciseLog.flatMap { viewModel.exerciseDetails[$0.exerciseId] }
     }
 
-    private var previousLog: ExerciseLog? {
-        exerciseLog.flatMap { viewModel.previousLogs[$0.exerciseId] }
-    }
-
-    private var suggestion: ProgressionSuggestion? {
-        exerciseLog.flatMap { viewModel.progressionSuggestions[$0.exerciseId] }
-    }
-
-    /// How this exercise is measured — drives the column header, which input
-    /// the row shows, and whether ✓ needs a weight.
+    /// How this exercise is measured — drives the columns, which number the
+    /// panel shows, and whether Complete needs a weight.
     private var trackingMode: TrackingMode {
         exerciseDetail?.effectiveTrackingMode ?? .weightAndReps
     }
 
-    /// Empty-weight-field hint: bodyweight movements say so, band work has
-    /// no weight to enter at all, and loaded lifts get nothing.
-    private var weightPlaceholder: String? {
-        guard trackingMode.requiresWeight == false else { return nil }
-        return exerciseDetail?.isBodyweight == true ? "BW" : "\u{2014}"
-    }
-
     var body: some View {
         if let exerciseLog {
-            card(exerciseLog)
+            content(exerciseLog)
         }
     }
 
-    private func card(_ exerciseLog: ExerciseLog) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            // Superset color bar
-            if let groupColor {
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(groupColor)
-                    .frame(width: 4)
-                    .padding(.vertical, 4)
-            }
+    private func content(_ log: ExerciseLog) -> some View {
+        let current = viewModel.currentSetRef
+        let ownsCurrentSet = current?.logIndex == exerciseLogIndex
 
-            VStack(alignment: .leading, spacing: 12) {
-                // Header
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(exerciseLog.exerciseName)
-                            .font(.hexDisplay(22, relativeTo: .headline))
-                            .textCase(.uppercase)
+        return VStack(alignment: .leading, spacing: LiftLayout.space16) {
+            header(log)
+            setTable(log, currentSetIndex: ownsCurrentSet ? current?.setIndex : nil)
 
-                        if let exerciseDetail {
-                            HStack(spacing: 8) {
-                                Label(exerciseDetail.primaryMuscleGroup.displayName, systemImage: "target")
-                                Label(exerciseDetail.movementPattern.displayName, systemImage: "arrow.up.and.down")
-                            }
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        }
-                        if let note = viewModel.exercisePreferences[exerciseLog.exerciseId]?.note, !note.isEmpty {
-                            Label(note, systemImage: "note.text")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(2)
-                                .accessibilityLabel("Your note: \(note)")
-                        }
-                    }
-                    Spacer()
-                    Button {
-                        viewModel.requestSwap(exerciseLogIndex: exerciseLogIndex)
-                    } label: {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            // 44pt hit area; top-trailing alignment keeps the glyph
-                            // in its original corner position.
-                            .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityLabel("Swap exercise")
-                }
-
-                if let suggestion, shouldShowSuggestionPill(suggestion) {
-                    suggestionPill(suggestion)
-                }
-
-                // Collapsible exercise guidance
-                if let exerciseDetail {
-                    Divider()
-
-                    DisclosureGroup(isExpanded: $showGuidance) {
-                        ExerciseGuidanceView(
-                            exercise: exerciseDetail,
-                            note: viewModel.exercisePreferences[exerciseDetail.id]?.note,
-                            onSaveNote: { note in
-                                Task { await viewModel.setNote(exerciseId: exerciseDetail.id, note: note) }
-                            },
-                            isAvoided: viewModel.exercisePreferences[exerciseDetail.id]?.isAvoided ?? false,
-                            onToggleAvoid: { avoided in
-                                Task { await viewModel.setAvoided(exerciseId: exerciseDetail.id, avoided: avoided) }
-                            }
-                        )
-                        .padding(.top, 8)
-                    } label: {
-                        Label("Form, cues, and video", systemImage: "play.rectangle")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                    }
-                }
-
-                // Previous session data, or first-time coaching when there is
-                // no history to repeat.
-                if let prevLog = previousLog {
-                    previousSessionLine(prevLog)
-                } else if let planned = viewModel.plannedExercise(for: exerciseLog.exerciseId) {
-                    firstTimeGuidance(planned)
-                } else {
-                    Text("No previous data")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                }
-
-                // Column headers
-                HStack(spacing: 8) {
-                    Text("SET")
-                        .frame(width: 32)
-                    Text("WEIGHT")
-                        .frame(width: 78)
-                    Spacer().frame(width: 18)
-                    Text(trackingMode.tracksTime ? "SECONDS" : "REPS")
-                        .frame(width: 60)
-                    Text("RPE")
-                        .frame(width: 48)
-                    Spacer()
-                    Image(systemName: "checkmark")
-                }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-
-                // Set rows
-                ForEach(Array(exerciseLog.sets.enumerated()), id: \.element.id) { setIndex, setLog in
-                    let prevSet = viewModel.previousSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
-                    let prevWeight: Double? = prevSet.map {
-                        UnitConversionService.convertWeight($0.weightKg, to: viewModel.unitSystem)
-                    }
-
-                    SetRowView(
+            if isCurrent {
+                if ownsCurrentSet, let setIndex = current?.setIndex {
+                    CurrentSetPanel(
+                        viewModel: viewModel,
                         exerciseLogIndex: exerciseLogIndex,
                         setIndex: setIndex,
-                        setNumber: setLog.setNumber,
-                        setType: setLog.setType,
-                        weightText: $viewModel.setInputs[setId: setLog.id].weight,
-                        repsText: $viewModel.setInputs[setId: setLog.id].reps,
-                        rpeText: $viewModel.setInputs[setId: setLog.id].rpe,
-                        durationText: $viewModel.setInputs[setId: setLog.id].duration,
-                        previousWeight: prevWeight,
-                        previousReps: prevSet?.reps,
-                        previousDuration: prevSet?.durationSeconds,
-                        suggestedWeight: viewModel.suggestedSetInputs[setLog.id]?.weight,
-                        suggestedReps: viewModel.suggestedSetInputs[setLog.id]?.reps,
-                        suggestedDuration: viewModel.suggestedSetInputs[setLog.id]?.duration,
-                        targetReps: trackingMode.tracksTime
-                            ? viewModel.targetHoldSeconds(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
-                            : viewModel.targetReps(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex),
-                        tracksTime: trackingMode.tracksTime,
-                        weightIsOptional: !trackingMode.requiresWeight,
-                        weightPlaceholder: weightPlaceholder,
-                        unitSystem: viewModel.unitSystem,
-                        isCompleted: viewModel.completedSetIds.contains(setLog.id),
-                        isPersonalRecord: setLog.isPersonalRecord,
-                        focusedField: focusedField,
-                        onComplete: {
-                            Task {
-                                await viewModel.completeSet(
-                                    exerciseLogIndex: exerciseLogIndex,
-                                    setIndex: setIndex
-                                )
-                            }
+                        trackingMode: trackingMode,
+                        focusedField: focusedField
+                    ) {
+                        quietActions
+                    }
+                } else {
+                    quietActions
+                }
+                moreRow(log)
+            }
+        }
+        .sheet(isPresented: $showingGuidance) {
+            if let exerciseDetail {
+                ScrollView {
+                    ExerciseGuidanceView(
+                        exercise: exerciseDetail,
+                        note: viewModel.exercisePreferences[exerciseDetail.id]?.note,
+                        onSaveNote: { note in
+                            Task { await viewModel.setNote(exerciseId: exerciseDetail.id, note: note) }
                         },
-                        onUncomplete: {
-                            Task {
-                                await viewModel.uncompleteSet(
-                                    exerciseLogIndex: exerciseLogIndex,
-                                    setIndex: setIndex
-                                )
-                            }
-                        },
-                        onSetTypeChange: { newType in
-                            viewModel.updateSetType(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, newType: newType)
+                        isAvoided: viewModel.exercisePreferences[exerciseDetail.id]?.isAvoided ?? false,
+                        onToggleAvoid: { avoided in
+                            Task { await viewModel.setAvoided(exerciseId: exerciseDetail.id, avoided: avoided) }
                         }
                     )
+                    .padding(LiftLayout.workoutMargin)
+                    .padding(.top, LiftLayout.space16)
                 }
-
-                // Add/Remove set buttons
-                HStack {
-                    Button {
-                        viewModel.addSet(exerciseLogIndex: exerciseLogIndex)
-                    } label: {
-                        Label("Add Set", systemImage: "plus.circle")
-                            .font(.caption)
-                            .foregroundStyle(Color.accentColor)
-                    }
-
-                    Spacer()
-
-                    if exerciseLog.sets.count > 1 {
-                        Button {
-                            Task {
-                                await viewModel.removeSet(
-                                    exerciseLogIndex: exerciseLogIndex,
-                                    setIndex: exerciseLog.sets.count - 1
-                                )
-                            }
-                        } label: {
-                            Label("Remove", systemImage: "minus.circle")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+                .hexSheet()
             }
-            .padding()
         }
-        .background(Color.liftCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.035),
-                    lineWidth: 1
-                )
-        }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.07),
-            radius: colorScheme == .dark ? 12 : 8,
-            y: colorScheme == .dark ? 5 : 3
-        )
-        .contextMenu {
-            Button {
-                viewModel.requestSwap(exerciseLogIndex: exerciseLogIndex)
-            } label: {
-                Label("Swap Exercise", systemImage: "arrow.triangle.2.circlepath")
-            }
-
-            if viewModel.session.exerciseLogs.count > 1 {
-                Button(role: .destructive) {
-                    showingRemoveConfirmation = true
-                } label: {
-                    Label("Remove Exercise", systemImage: "trash")
+        .sheet(isPresented: $showingNote) {
+            ExerciseNoteSheet(
+                exerciseName: log.exerciseName,
+                initialNote: viewModel.exercisePreferences[log.exerciseId]?.note ?? "",
+                onSave: { note in
+                    Task { await viewModel.setNote(exerciseId: log.exerciseId, note: note) }
                 }
-            }
+            )
         }
         .confirmationDialog(
-            "Remove \(exerciseLog.exerciseName)?",
+            "Remove \(log.exerciseName)?",
             isPresented: $showingRemoveConfirmation,
             titleVisibility: .visible
         ) {
@@ -293,6 +118,198 @@ struct ExerciseCardView: View {
         } message: {
             Text(removeMessage)
         }
+    }
+
+    // MARK: - Header
+
+    private func header(_ log: ExerciseLog) -> some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            HStack(alignment: .firstTextBaseline, spacing: LiftLayout.space8) {
+                SectionLabel(viewModel.positionLabel(forLogIndex: exerciseLogIndex))
+                Spacer(minLength: LiftLayout.space8)
+                if let change = viewModel.todayChangeLabel(forLogIndex: exerciseLogIndex) {
+                    Label(change, systemImage: "arrow.up")
+                        .font(.system(.footnote, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                }
+            }
+
+            Text(log.exerciseName)
+                .hexStyle(isCurrent ? .displayL : .displayM)
+                .foregroundStyle(isCurrent ? Color.liftText : Color.liftTextMuted)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+
+            if isCurrent, let line = viewModel.coachLine(forLogIndex: exerciseLogIndex) {
+                CoachText(line)
+            }
+
+            if let note = viewModel.exercisePreferences[log.exerciseId]?.note, !note.isEmpty {
+                Label(note, systemImage: "note.text")
+                    .hexStyle(.secondary)
+                    .foregroundStyle(Color.liftTextMuted)
+                    .lineLimit(2)
+                    .accessibilityLabel("Your note: \(note)")
+            }
+        }
+    }
+
+    // MARK: - Set table
+
+    private func setTable(_ log: ExerciseLog, currentSetIndex: Int?) -> some View {
+        let showsWeightColumn = trackingMode.requiresWeight || log.sets.contains { set in
+            set.weightKg > 0 || !(viewModel.setInputs[set.id]?.weight ?? "").isEmpty
+        }
+        return VStack(spacing: 0) {
+            HStack(spacing: LiftLayout.space12) {
+                Text("Set")
+                    .frame(width: 56, alignment: .leading)
+                if showsWeightColumn {
+                    Text(UnitConversionService.weightLabel(for: viewModel.unitSystem))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(trackingMode.tracksTime ? "Seconds" : "Reps")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Spacer()
+                    .frame(width: LiftLayout.minTouchTarget)
+            }
+            .hexStyle(.label)
+            .foregroundStyle(Color.liftTextMuted)
+            .accessibilityHidden(true)
+            .padding(.bottom, LiftLayout.space4)
+
+            ForEach(Array(log.sets.enumerated()), id: \.element.id) { setIndex, setLog in
+                let state = rowState(setLog, setIndex: setIndex, currentSetIndex: currentSetIndex)
+                SetRowView(
+                    setType: setLog.setType,
+                    setNumber: setLog.setNumber,
+                    weightText: showsWeightColumn ? weightText(setLog, setIndex: setIndex, state: state) : nil,
+                    valueText: valueText(setLog, setIndex: setIndex, state: state),
+                    state: state,
+                    isPersonalRecord: setLog.isPersonalRecord,
+                    valueUnit: trackingMode.tracksTime ? "seconds" : "reps",
+                    onSelect: {
+                        viewModel.selectSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                    },
+                    onToggleComplete: {
+                        Task {
+                            if state == .done {
+                                await viewModel.uncompleteSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                            } else {
+                                await viewModel.completeSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                            }
+                        }
+                    },
+                    onSetTypeChange: { newType in
+                        viewModel.updateSetType(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, newType: newType)
+                    }
+                )
+                Hairline()
+            }
+        }
+    }
+
+    private func rowState(_ setLog: SetLog, setIndex: Int, currentSetIndex: Int?) -> SetRowView.RowState {
+        if viewModel.completedSetIds.contains(setLog.id) { return .done }
+        return setIndex == currentSetIndex ? .current : .upcoming
+    }
+
+    /// Done rows show what was logged; open rows what the field holds,
+    /// typed first, then the suggestion.
+    private func weightText(_ setLog: SetLog, setIndex: Int, state: SetRowView.RowState) -> String {
+        let display: Double
+        if state == .done {
+            display = UnitConversionService.convertWeight(setLog.weightKg, to: viewModel.unitSystem)
+        } else {
+            let typed = viewModel.setInputs[setLog.id]?.weight ?? ""
+            let shown = typed.isEmpty
+                ? viewModel.ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).weight
+                : typed
+            display = Double(shown) ?? 0
+        }
+        if display > 0 { return display.formatted(decimals: 1) }
+        // Unloaded movements: "BW" for bodyweight, a dash for band work.
+        if !trackingMode.requiresWeight, exerciseDetail?.isBodyweight == true { return "BW" }
+        return "\u{2014}"
+    }
+
+    private func valueText(_ setLog: SetLog, setIndex: Int, state: SetRowView.RowState) -> String {
+        if state == .done {
+            return trackingMode.tracksTime ? Formatters.holdString(from: setLog.heldSeconds) : "\(setLog.reps)"
+        }
+        let typed = viewModel.setInputs[setLog.id] ?? SetInput()
+        let ghost = viewModel.ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        let shown = trackingMode.tracksTime
+            ? (typed.duration.isEmpty ? ghost.duration : typed.duration)
+            : (typed.reps.isEmpty ? ghost.reps : typed.reps)
+        // Future working sets show the target range rather than one number.
+        if state == .upcoming, setLog.setType == .working,
+           let range = viewModel.prescribedRange(forExerciseId: exerciseLog?.exerciseId ?? ""),
+           typed.reps.isEmpty, typed.duration.isEmpty {
+            let span = range.min == range.max ? "\(range.min)" : "\(range.min)\u{2013}\(range.max)"
+            return trackingMode.tracksTime ? "\(span)s" : span
+        }
+        if shown.isEmpty { return "\u{2014}" }
+        return trackingMode.tracksTime ? "\(shown)s" : shown
+    }
+
+    // MARK: - Actions
+
+    private var quietActions: some View {
+        QuietActionRow {
+            Button("Swap") {
+                viewModel.requestSwap(exerciseLogIndex: exerciseLogIndex)
+            }
+            .accessibilityLabel("Swap exercise")
+            Button("Form & video") {
+                showingGuidance = true
+            }
+            .disabled(exerciseDetail == nil)
+            Button("Note") {
+                showingNote = true
+            }
+            .accessibilityLabel("Exercise note")
+        }
+    }
+
+    private func moreRow(_ log: ExerciseLog) -> some View {
+        Menu {
+            Button {
+                viewModel.addSet(exerciseLogIndex: exerciseLogIndex)
+            } label: {
+                Label("Add a set", systemImage: "plus")
+            }
+            if log.sets.count > 1 {
+                Button {
+                    Task {
+                        await viewModel.removeSet(exerciseLogIndex: exerciseLogIndex, setIndex: log.sets.count - 1)
+                    }
+                } label: {
+                    Label("Remove last set", systemImage: "minus")
+                }
+            }
+            if viewModel.session.exerciseLogs.count > 1 {
+                Button(role: .destructive) {
+                    showingRemoveConfirmation = true
+                } label: {
+                    Label("Remove exercise", systemImage: "trash")
+                }
+            }
+        } label: {
+            HStack(spacing: LiftLayout.space4) {
+                Text("More")
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+            }
+            .font(.system(.subheadline, weight: .semibold))
+            .foregroundStyle(Color.liftTextMuted)
+            .frame(maxWidth: .infinity, minHeight: LiftLayout.minTouchTarget)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("More options for \(log.exerciseName)")
     }
 
     /// Spells out both halves of the choice: what today loses either way,
@@ -317,182 +334,58 @@ struct ExerciseCardView: View {
     private var completedSetCount: Int {
         exerciseLog?.sets.count { viewModel.completedSetIds.contains($0.id) } ?? 0
     }
+}
 
-    // MARK: - Subviews
+// MARK: - Note sheet
 
-    private func pillStyle(_ reason: ProgressionReason) -> (tint: Color, icon: String) {
-        switch reason {
-        case .increase: return (Color.liftSuccess, "arrow.up.right.circle.fill")
-        case .stall: return (Color.liftWarning, "arrow.uturn.down.circle.fill")
-        case .holdRebuilding: return (.secondary, "arrow.up.circle")
-        case .holdNearTarget, .holdFloorMissed, .bodyweight, .hold: return (.secondary, "equal.circle.fill")
-        }
-    }
+/// "My notes" for an exercise: seat height, grip, cues. Saved to the
+/// profile through the view model's memory seam.
+private struct ExerciseNoteSheet: View {
+    let exerciseName: String
+    let initialNote: String
+    let onSave: (String?) -> Void
 
-    @ViewBuilder
-    private func suggestionPill(_ suggestion: ProgressionSuggestion) -> some View {
-        let (tint, icon) = pillStyle(suggestion.reason)
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
 
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.subheadline)
-                .foregroundStyle(tint)
-            Text(suggestionText(suggestion))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .lineLimit(2)
-            Spacer()
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    /// Hide the pill when there's no meaningful guidance to show: a
-    /// bodyweight suggestion with no previous data has nothing to say yet.
-    private func shouldShowSuggestionPill(_ s: ProgressionSuggestion) -> Bool {
-        if case .bodyweight = s.reason { return previousLog != nil }
-        if case .hold = s.reason { return previousLog != nil }
-        return true
-    }
-
-    /// Copy is encouraging by design: a hold shows what the lifter just did
-    /// and exactly what moves them up, never just "hold".
-    private func suggestionText(_ s: ProgressionSuggestion) -> String {
-        let unit = viewModel.unitSystem
-        let unitLabel = unit == .metric ? "kg" : "lb"
-        func weight(_ kg: Double) -> String {
-            "\(UnitConversionService.convertWeight(kg, to: unit).formatted(decimals: 1)) \(unitLabel)"
-        }
-        func reps(_ values: [Int]) -> String {
-            values.map(String.init).joined(separator: " · ")
-        }
-        let target = weight(s.suggestedWeight)
-
-        switch s.reason {
-        case .bodyweight:
-            return "Hit \(s.suggestedRepsMax) reps to progress"
-
-        case .hold(let bestSeconds, let targetSeconds):
-            let best = Formatters.holdString(from: bestSeconds)
-            let target = Formatters.holdString(from: targetSeconds)
-            if targetSeconds > s.suggestedRepsMax {
-                return "Held \(best) last time — add \(Constants.holdProgressionStepSeconds)s and go for \(target)"
+    var body: some View {
+        HexSheet(title: "Note") {
+            Text(exerciseName)
+                .hexStyle(.secondary)
+                .foregroundStyle(Color.liftTextMuted)
+            TextField("Seat height, grip, cues", text: $draft, axis: .vertical)
+                .lineLimit(3...6)
+                .focused($isFocused)
+                .padding(LiftLayout.space12)
+                .background(Color.liftSurface)
+                .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
+            Button("Save note") {
+                let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                onSave(trimmed.isEmpty ? nil : trimmed)
+                dismiss()
             }
-            return "Held \(best) last time — hold \(target) to move up"
-
-        case .increase(let previousTopKg):
-            let previousDisplay = UnitConversionService.convertWeight(previousTopKg, to: unit)
-            let delta = UnitConversionService.convertWeight(s.suggestedWeight, to: unit) - previousDisplay
-            // A jump of more than one step means the recent-best floor is
-            // pulling the lifter back up after a light week.
-            if s.suggestedWeight - previousTopKg > viewModel.weightIncrements.increment(for: exerciseDetail) + 0.001 {
-                return "Back to \(target) — your recent best"
-            }
-            return "Try \(target) (+\(delta.formatted(decimals: 1)) from last)"
-
-        case .holdNearTarget(let previousTopKg, let topReps, _):
-            if let back = backToRecentBest(previousTopKg, suggestedKg: s.suggestedWeight) {
-                return "\(reps(topReps)) at \(weight(previousTopKg)) last time — \(back)"
-            }
-            return "\(reps(topReps)) at \(target) — hit \(s.suggestedRepsMax) on your first set to move up"
-
-        case .holdFloorMissed(let previousTopKg, let topReps, let bestReps):
-            if let back = backToRecentBest(previousTopKg, suggestedKg: s.suggestedWeight) {
-                return "\(reps(topReps)) at \(weight(previousTopKg)) last time — \(back)"
-            }
-            if bestReps >= s.suggestedRepsMax {
-                return "Best set hit \(bestReps) at \(target) — keep every set ≥ \(s.suggestedRepsMin) and you're up"
-            }
-            return "\(reps(topReps)) at \(target) — hit \(s.suggestedRepsMax) and keep every set ≥ \(s.suggestedRepsMin)"
-
-        case .holdRebuilding(let previousTopKg, let topReps, _):
-            if let back = backToRecentBest(previousTopKg, suggestedKg: s.suggestedWeight) {
-                return "\(reps(topReps)) at \(weight(previousTopKg)) last time — \(back)"
-            }
-            return "New weight — \(reps(topReps)) at \(target), build to \(s.suggestedRepsMax) to move up"
-
-        case .stall(let stuckKg, let sessions):
-            // The back-off is a probe (if reps jump it was fatigue, if flat
-            // it's a real stall) — not an alarm, and the stuck weight stays
-            // in view so the lifter knows what they just did.
-            return "\(sessions) sessions stuck at \(weight(stuckKg)) — try \(target) and build back up"
-        }
-    }
-
-    /// After a light week the recent-best floor lifts the suggestion above
-    /// the weight the last reps were done at; say so rather than attribute
-    /// those reps to a weight the lifter didn't touch.
-    private func backToRecentBest(_ previousTopKg: Double, suggestedKg: Double) -> String? {
-        guard suggestedKg > previousTopKg + 0.001 else { return nil }
-        let unitLabel = viewModel.unitSystem == .metric ? "kg" : "lb"
-        let display = UnitConversionService.convertWeight(suggestedKg, to: viewModel.unitSystem)
-        return "back to \(display.formatted(decimals: 1)) \(unitLabel), your recent best"
-    }
-
-    /// First-session coaching: surfaces the plan's prescription (which the
-    /// empty input fields otherwise hide) and tells a new user how to choose
-    /// a starting weight.
-    private func firstTimeGuidance(_ planned: PlannedExercise) -> some View {
-        let repRange = planned.repsMin == planned.repsMax
-            ? "\(planned.repsMin)"
-            : "\(planned.repsMin)-\(planned.repsMax)"
-        // A hold's prescription travels in repsMin/repsMax as seconds.
-        let hold = HoldPrescription.seconds(for: planned)
-        let holdRange = hold.min == hold.max ? "\(hold.min)" : "\(hold.min)-\(hold.max)"
-        let prescription = trackingMode.tracksTime
-            ? "\(planned.sets)×\(holdRange)s"
-            : "\(planned.sets)×\(repRange) reps"
-        return VStack(alignment: .leading, spacing: 4) {
-            Label("First time — aim for \(prescription)", systemImage: "flag.checkered")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-            Text(firstTimeBody(planned))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func firstTimeBody(_ planned: PlannedExercise) -> String {
-        if trackingMode.tracksTime {
-            return "Hold as long as you can keep good form, log the seconds, and tap the circle."
-        }
-        if !trackingMode.requiresWeight {
-            return "Log your reps and tap the circle — enter a weight only if you add extra load."
-        }
-        // Anchored to repsMin because that's what ✓ adopts on a first
-        // workout: an (repsMin + rir)RM weight leaves ~rir reps in reserve
-        // after a set of repsMin.
-        let rir = planned.rirTarget ?? 2
-        return "Start with a weight you could lift about \(planned.repsMin + rir) times, "
-            + "so a set of \(planned.repsMin) ends with \(rir)-\(rir + 1) reps left in the tank. "
-            + "LiftIQ remembers it and suggests progressions from here."
-    }
-
-    private func previousSessionLine(_ prevLog: ExerciseLog) -> some View {
-        let descriptions: [String]
-        if trackingMode.tracksTime {
-            descriptions = prevLog.sets
-                .filter { $0.setType == .working && $0.heldSeconds > 0 }
-                .map { Formatters.holdString(from: $0.heldSeconds) }
-        } else {
-            descriptions = prevLog.sets
-                .filter { $0.setType == .working && $0.weightKg > 0 }
-                .map { set in
-                    let w = UnitConversionService.convertWeight(set.weightKg, to: viewModel.unitSystem)
-                    return "\(w.formatted()) x \(set.reps)"
+            .buttonStyle(.liftFilled)
+            if !initialNote.isEmpty {
+                Button(role: .destructive) {
+                    onSave(nil)
+                    dismiss()
+                } label: {
+                    Text("Clear note")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Color.liftDanger)
+                        .frame(maxWidth: .infinity, minHeight: LiftLayout.minTouchTarget)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
         }
-        return Text("Last: \(descriptions.joined(separator: ", "))")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
+        .onAppear {
+            draft = initialNote
+            isFocused = true
+        }
+        .presentationDetents([.medium, .large])
+        .hexSheet()
     }
 }
