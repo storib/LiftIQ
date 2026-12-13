@@ -7,6 +7,6 @@ final class LiftIQUITests: XCTestCase {
         app.launch()
 
         // Verify the welcome screen appears (CI simulators cold-start slowly)
-        XCTAssertTrue(app.staticTexts["LiftIQ"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Hexbar"].waitForExistence(timeout: 30))
     }
 }

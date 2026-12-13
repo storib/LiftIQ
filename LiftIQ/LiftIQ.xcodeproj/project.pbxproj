@@ -1302,9 +1302,10 @@
 				CODE_SIGN_ENTITLEMENTS = LiftIQ/LiftIQ.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Hexbar;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "LiftIQ reads workouts from Apple Health to show your weekly activity.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "LiftIQ saves your completed workouts to Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Hexbar reads workouts from Apple Health to show your weekly activity.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Hexbar saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1415,9 +1416,10 @@
 				CODE_SIGN_ENTITLEMENTS = LiftIQ/LiftIQ.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Hexbar;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "LiftIQ reads workouts from Apple Health to show your weekly activity.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "LiftIQ saves your completed workouts to Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Hexbar reads workouts from Apple Health to show your weekly activity.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Hexbar saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;

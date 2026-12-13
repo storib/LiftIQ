@@ -32,7 +32,7 @@ struct GettingStartedView: View {
             icon: "flag.checkered",
             tint: .orange,
             title: "Your First Workouts",
-            body: "New exercises show a target like 3×8 and tips for picking a starting weight: choose one you could lift a couple of reps past the target. LiftIQ remembers every set and suggests when to add weight."
+            body: "New exercises show a target like 3×8 and tips for picking a starting weight: choose one you could lift a couple of reps past the target. Hexbar remembers every set and suggests when to add weight."
         ),
         Slide(
             icon: "wand.and.stars",
