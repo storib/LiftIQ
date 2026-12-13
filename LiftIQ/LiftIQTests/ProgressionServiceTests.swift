@@ -231,4 +231,69 @@ final class ProgressionServiceTests: XCTestCase {
         XCTAssertEqual(suggestion?.suggestedWeight, 50)
         XCTAssertTrue(suggestion?.isStalled ?? false)
     }
+
+    // MARK: - Rep range changes
+
+    func testRangeChangeToHigherRepsRederivesALighterWeight() {
+        // 100 x 5 on the old 4-6 range, the plan is now 10-12. Holding 100
+        // would fail every set; the Epley max (116.7) at 11 reps is ~85.4,
+        // rounded down to 85.
+        let log = makeLog(sets: [(100, 5), (100, 5), (100, 4)])
+        let suggestion = service.suggest(for: makePlanned(repsMin: 10, repsMax: 12), previousLogs: [log], exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.reason, .newRepRange(previousTopKg: 100, previousReps: 5))
+        XCTAssertEqual(suggestion?.suggestedWeight, 85)
+        XCTAssertFalse(suggestion?.isStalled ?? true)
+    }
+
+    func testRangeChangeToLowerRepsRederivesAHeavierWeight() {
+        // 60 x 12 on 8-12, the plan is now 3-5: +2.5 kg would be a warm-up.
+        // Epley max 84 at 4 reps is ~74.1, rounded down to 72.5.
+        let log = makeLog(sets: [(60, 12), (60, 12), (60, 11)])
+        let suggestion = service.suggest(for: makePlanned(repsMin: 3, repsMax: 5), previousLogs: [log], exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.reason, .newRepRange(previousTopKg: 60, previousReps: 12))
+        XCTAssertEqual(suggestion?.suggestedWeight, 72.5)
+    }
+
+    func testAFewRepsOutsideTheRangeIsNotARangeChange() {
+        // 6 reps on 8-12 is a floor miss (stall territory after three), and
+        // 15 on 8-12 is a plain increase: neither re-derives the weight.
+        let low = service.suggest(for: makePlanned(), previousLogs: [makeLog(sets: [(60, 6), (60, 6)])], exerciseInfo: nil)
+        XCTAssertEqual(low?.suggestedWeight, 60)
+        if case .newRepRange = low?.reason { XCTFail("6 of 8-12 is a floor miss") }
+        let high = service.suggest(for: makePlanned(), previousLogs: [makeLog(sets: [(60, 15), (60, 14)])], exerciseInfo: nil)
+        XCTAssertEqual(high?.reason, .increase(previousTopKg: 60))
+    }
+
+    // MARK: - Back-off after a stall
+
+    func testBackoffIsNotUndoneByTheWeightThatStalled() {
+        // Proven at 60, then three misses at 60 (stall, back off to 52.5).
+        // The lifter does 52.5 x 10: the next suggestion builds from 52.5
+        // instead of jumping straight back to the 60 that stalled.
+        let backoff = makeLog(id: "log-1", sets: [(52.5, 10), (52.5, 9), (52.5, 9)])
+        let miss = { (id: String) in self.makeLog(id: id, sets: [(60, 6), (60, 6), (60, 5)]) }
+        let proven = makeLog(id: "log-5", sets: [(60, 9), (60, 8), (60, 8)])
+        let logs = [backoff, miss("log-2"), miss("log-3"), miss("log-4"), proven]
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: logs, exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.suggestedWeight, 52.5)
+        XCTAssertEqual(suggestion?.reason, .holdNearTarget(previousTopKg: 52.5, topReps: [10, 9, 9], repsToGo: 2))
+    }
+
+    func testBackoffThatHitsTheCeilingMovesUpOneIncrement() {
+        let backoff = makeLog(id: "log-1", sets: [(52.5, 12), (52.5, 11), (52.5, 10)])
+        let miss = { (id: String) in self.makeLog(id: id, sets: [(60, 6), (60, 6), (60, 5)]) }
+        let proven = makeLog(id: "log-5", sets: [(60, 9), (60, 8), (60, 8)])
+        let logs = [backoff, miss("log-2"), miss("log-3"), miss("log-4"), proven]
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: logs, exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.suggestedWeight, 55)
+        XCTAssertEqual(suggestion?.reason, .increase(previousTopKg: 52.5))
+    }
+
+    func testOneLightSessionWithoutAStallStillFloorsAtRecentBest() {
+        // The deload floor still works when nothing stalled.
+        let light = makeLog(id: "log-1", sets: [(52.5, 10), (52.5, 9)])
+        let proven = makeLog(id: "log-2", sets: [(60, 9), (60, 8)])
+        let suggestion = service.suggest(for: makePlanned(), previousLogs: [light, proven], exerciseInfo: nil)
+        XCTAssertEqual(suggestion?.suggestedWeight, 60)
+    }
 }

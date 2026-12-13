@@ -324,6 +324,7 @@ struct ExerciseCardView: View {
         case .increase: return (Color.liftSuccess, "arrow.up.right.circle.fill")
         case .stall: return (Color.liftWarning, "arrow.uturn.down.circle.fill")
         case .holdRebuilding: return (.secondary, "arrow.up.circle")
+        case .newRepRange: return (.secondary, "arrow.left.arrow.right.circle")
         case .holdNearTarget, .holdFloorMissed, .bodyweight, .hold: return (.secondary, "equal.circle.fill")
         }
     }
@@ -412,6 +413,9 @@ struct ExerciseCardView: View {
                 return "\(reps(topReps)) at \(weight(previousTopKg)) last time — \(back)"
             }
             return "New weight — \(reps(topReps)) at \(target), build to \(s.suggestedRepsMax) to move up"
+
+        case .newRepRange(let previousTopKg, let previousReps):
+            return "New rep range — \(previousReps) at \(weight(previousTopKg)) last time, so start at \(target) for \(s.suggestedRepsMin)-\(s.suggestedRepsMax)"
 
         case .stall(let stuckKg, let sessions):
             // The back-off is a probe (if reps jump it was fatigue, if flat
