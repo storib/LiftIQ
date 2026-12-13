@@ -59,6 +59,7 @@ struct WorkoutPlanDetailView: View {
                 Text("Workouts")
             }
         }
+        .hexListBackground()
         .navigationTitle(plan.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

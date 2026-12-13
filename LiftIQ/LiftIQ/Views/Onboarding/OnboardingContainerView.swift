@@ -53,7 +53,7 @@ struct OnboardingContainerView: View {
                             .font(.headline)
                             .padding(.horizontal, 32)
                             .padding(.vertical, 12)
-                            .background(viewModel.canAdvance ? Color.accentColor : Color.gray.opacity(0.3))
+                            .background(viewModel.canAdvance ? Color.liftButtonFill : Color.gray.opacity(0.3))
                             .foregroundStyle(.white)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }

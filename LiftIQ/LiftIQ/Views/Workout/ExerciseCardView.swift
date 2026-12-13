@@ -25,11 +25,11 @@ struct ExerciseCardView: View {
     }
 
     private var previousLog: ExerciseLog? {
-        exerciseLog.flatMap { viewModel.previousLogs[$0.exerciseId] }
+        exerciseLog.flatMap { viewModel.previousLog(for: $0) }
     }
 
     private var suggestion: ProgressionSuggestion? {
-        exerciseLog.flatMap { viewModel.progressionSuggestions[$0.exerciseId] }
+        exerciseLog.flatMap { viewModel.suggestion(for: $0) }
     }
 
     /// How this exercise is measured — drives the column header, which input
@@ -66,7 +66,8 @@ struct ExerciseCardView: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(exerciseLog.exerciseName)
-                            .font(.system(.headline, design: .rounded))
+                            .font(.hexDisplay(22, relativeTo: .headline))
+                            .textCase(.uppercase)
 
                         if let exerciseDetail {
                             HStack(spacing: 8) {
@@ -132,7 +133,7 @@ struct ExerciseCardView: View {
                 // no history to repeat.
                 if let prevLog = previousLog {
                     previousSessionLine(prevLog)
-                } else if let planned = viewModel.plannedExercise(for: exerciseLog.exerciseId) {
+                } else if let planned = viewModel.plannedExercise(for: exerciseLog) {
                     firstTimeGuidance(planned)
                 } else {
                     Text("No previous data")

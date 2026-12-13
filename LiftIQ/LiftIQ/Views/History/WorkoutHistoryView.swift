@@ -23,6 +23,7 @@ struct WorkoutHistoryView: View {
                 daySection(for: day)
             }
         }
+        .hexListBackground()
         .listStyle(.insetGrouped)
         .navigationTitle("History")
         .toolbar {

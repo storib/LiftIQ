@@ -152,7 +152,11 @@ enum WorkoutActivityStateBuilder {
     ) -> String {
         var parts = [setName(in: log, setIndex: setIndex)]
         let set = log.sets[setIndex]
-        let planned = groups.flatMap(\.exercises).first { $0.exerciseId == log.exerciseId }
+        // The log's own slot first, so a lift in two slots shows each slot's
+        // rep range; else the first slot of the exercise.
+        let slots = groups.flatMap(\.exercises)
+        let planned = slots.first { $0.id == log.plannedExerciseId }
+            ?? slots.first { $0.exerciseId == log.exerciseId }
         // The builder has no catalog, so a timed exercise announces itself
         // through its seconds value: the VM only ever fills `duration` for
         // exercises whose tracking mode is a hold.

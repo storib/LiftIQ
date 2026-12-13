@@ -30,7 +30,8 @@ struct ProgramRefreshCard: View {
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(refresh.weeksOnProgram) weeks on this program")
-                        .font(.system(.headline, design: .rounded))
+                        .font(.hexDisplay(22, relativeTo: .headline))
+                        .textCase(.uppercase)
                     Text(summaryLine)
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -69,6 +69,7 @@ struct ExerciseSearchView: View {
                 }
                 .buttonStyle(.plain)
             }
+            .hexListBackground()
         }
         .searchable(text: $searchText, prompt: "Search exercises")
         .navigationTitle("Exercises")
@@ -89,8 +90,9 @@ struct FilterChip: View {
                 .font(.caption)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(isSelected ? Color.accentColor : Color(.secondarySystemBackground))
-                .foregroundStyle(isSelected ? .white : .primary)
+                // Accent is a text colour here, never a fill under white text.
+                .background(isSelected ? Color.accentColor.opacity(0.18) : Color.liftSurfaceRaised)
+                .foregroundStyle(isSelected ? Color.accentColor : Color.liftText)
                 .clipShape(Capsule())
         }
     }

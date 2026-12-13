@@ -64,6 +64,7 @@ struct EditEquipmentView: View {
                 }
             }
         }
+        .hexListBackground()
         .navigationTitle("Equipment")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isSaving)

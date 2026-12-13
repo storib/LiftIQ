@@ -12,7 +12,7 @@ options:
 settings:
   base:
     MARKETING_VERSION: "1.5.0"
-    CURRENT_PROJECT_VERSION: "9"
+    CURRENT_PROJECT_VERSION: "10"
     DEVELOPMENT_TEAM: 93G47TS4YJ
     CODE_SIGN_STYLE: Automatic
     SWIFT_VERSION: "5.9"
@@ -54,6 +54,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        # Hexbar is designed dark-first; light mode is not designed yet.
+        INFOPLIST_KEY_UIUserInterfaceStyle: Dark
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         TARGETED_DEVICE_FAMILY: 1
         SWIFT_EMIT_LOC_STRINGS: YES
