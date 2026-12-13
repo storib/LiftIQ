@@ -21,6 +21,8 @@ struct DashboardView: View {
     @State private var showingExercises = false
     /// The weekly check-in's quiet row, when today's change holds the slot.
     @State private var showingCheckIn = false
+    /// Accessory swaps offered when a block ends and the lifter keeps going.
+    @State private var rotationProposal: ExerciseRotation.Proposal?
 
     private var unitSystem: UnitSystem {
         dependencies.authService.currentUser?.profile.unitSystem ?? .imperial
@@ -100,6 +102,32 @@ struct DashboardView: View {
         } catch {
             viewModel.repairError = "Couldn't start the next block: \(error.localizedDescription)"
         }
+    }
+
+    /// Keep going at a block's end: offer fresh accessories when the lifter's
+    /// Program Variety rotates and there's something worth rotating, else
+    /// start the next block exactly as before.
+    private func keepGoingFromBlockReview(_ plan: WorkoutPlan) {
+        let profile = dependencies.authService.currentUser?.profile
+        let proposal = ExerciseRotation.propose(
+            plan: plan,
+            variety: profile?.effectiveTrainingVariety ?? .balanced,
+            equipment: Set(profile?.effectiveGymSetup.equipment ?? []),
+            exercises: Dictionary(
+                dependencies.exerciseService.exercises.map { ($0.id, $0) },
+                uniquingKeysWith: { first, _ in first }
+            ),
+            preferences: profile?.exercisePreferences ?? [:],
+            sessions: viewModel.completedSessions,
+            stalledSlotIds: Set(viewModel.slotSuggestions.filter(\.suggestion.isStalled).map(\.planned.id)),
+            freshSince: plan.effectiveBlockStart
+        )
+        guard !proposal.swaps.isEmpty else {
+            Task { await keepGoing(plan) }
+            return
+        }
+        dependencies.betaEvents.log("block_rotation_action", ["action": "shown", "offered": proposal.swaps.count])
+        rotationProposal = proposal
     }
 
     private func resume(_ session: WorkoutSession) {
@@ -228,6 +256,25 @@ struct DashboardView: View {
                 )
                 .environment(dependencies)
             }
+        }
+        .sheet(item: $rotationProposal) { proposal in
+            RotationPreviewSheet(
+                proposal: proposal,
+                nextBlockNumber: proposal.plan.effectiveBlockNumber + 1,
+                onRotate: { rotated, taken in
+                    dependencies.betaEvents.log("block_rotation_action", [
+                        "action": "rotated", "offered": proposal.swaps.count, "taken": taken,
+                    ])
+                    Task { await keepGoing(rotated) }
+                },
+                onKeep: {
+                    dependencies.betaEvents.log("block_rotation_action", ["action": "kept", "offered": proposal.swaps.count])
+                    Task { await keepGoing(proposal.plan) }
+                },
+                onCancel: {
+                    dependencies.betaEvents.log("block_rotation_action", ["action": "cancelled", "offered": proposal.swaps.count])
+                }
+            )
         }
         .fullScreenCover(item: $workoutExecutionVM) { vm in
             WorkoutExecutionView(viewModel: vm)
@@ -362,7 +409,7 @@ struct DashboardView: View {
                     plan: plan,
                     onKeepGoing: {
                         dependencies.betaEvents.log("block_review_action", ["action": "keep"])
-                        Task { await keepGoing(plan) }
+                        keepGoingFromBlockReview(plan)
                     },
                     onPlanModified: { modified in
                         dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
