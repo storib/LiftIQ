@@ -80,7 +80,7 @@ final class PostWorkoutCoachingTests: XCTestCase {
             nextDay: DashboardViewModel.nextWorkout(plan: plan, sessions: sessions),
             isDeload: BlockProgress.compute(plan: plan, sessions: sessions).isDeloadWeek(plan.deloadWeek),
             exercises: [:],
-            names: ["squat": "Squat", "curl": "Curl"]
+            names: ["squat": "Squat", "curl": "Curl", "bench": "Bench", "row": "Row"]
         )
     }
 
