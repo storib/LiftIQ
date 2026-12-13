@@ -12,6 +12,9 @@ enum TodayPlan {
         case blockReview
         case programRefresh
         case coachSuggestion
+        /// Several readiness-adjusted ("rough") days lately: a fact, not a
+        /// diagnosis. Carries the count.
+        case roughDays(Int)
         case weeklyCheckIn
         /// Today's progression change, the default.
         case progressionChange(PlanSlotSuggestion)
@@ -21,7 +24,7 @@ enum TodayPlan {
     }
 
     /// Priority: block review, program refresh, coach suggestion (a stalled
-    /// lift), deload note, today's progression change, weekly check-in.
+    /// lift), repeated rough days, deload note, today's progression change, weekly check-in.
     /// A deload week never announces an increase: the plan says back off,
     /// and the one coach sentence can't contradict it. Today's change beats
     /// the check-in, which otherwise sits there from Monday until dismissed
@@ -33,11 +36,13 @@ enum TodayPlan {
         hasCoachSuggestion: Bool,
         weeklyCheckInVisible: Bool,
         todaysChange: PlanSlotSuggestion?,
-        isDeloadWeek: Bool
+        isDeloadWeek: Bool,
+        roughDayCount: Int? = nil
     ) -> CoachSlot {
         if hasBlockReview { return .blockReview }
         if hasProgramRefresh { return .programRefresh }
         if hasCoachSuggestion { return .coachSuggestion }
+        if let roughDayCount { return .roughDays(roughDayCount) }
         if isDeloadWeek { return .deload }
         if let todaysChange { return .progressionChange(todaysChange) }
         if weeklyCheckInVisible { return .weeklyCheckIn }
@@ -138,7 +143,8 @@ struct ProgressHighlight: Equatable {
         struct Point { let date: Date; let e1RM: Double; let weightKg: Double; let reps: Int }
         var perSlot: [String: [Point]] = [:]
         var lifts: [String: (id: String, name: String)] = [:]
-        for session in sessions where session.status == .completed {
+        // Rough days were light on purpose; never a strength reading.
+        for session in sessions where session.status == .completed && !session.isReadinessAdjusted {
             for log in session.exerciseLogs {
                 let best = log.sets
                     .filter { $0.setType == .working && $0.completedAt != nil && $0.weightKg > 0 && $0.reps > 0 }

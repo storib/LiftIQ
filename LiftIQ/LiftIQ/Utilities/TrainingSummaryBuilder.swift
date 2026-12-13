@@ -70,6 +70,9 @@ enum TrainingSummaryBuilder {
             // their missing exercises and shorter times say nothing about
             // the plan.
             let adapted = session.adaptation != nil || session.templateOverride != nil
+            // A readiness day was lighter on purpose: its sets would read as
+            // a dip in strength or a missed rep target that never was.
+            let easyDay = session.isReadinessAdjusted
 
             for log in session.exerciseLogs {
                 let slot = log.plannedExerciseId.flatMap { slots[$0] }
@@ -97,7 +100,7 @@ enum TrainingSummaryBuilder {
                     )
                 }
                 exerciseStats[log.exerciseId]?.sessions += 1
-                if let best {
+                if let best, !easyDay {
                     exerciseStats[log.exerciseId]?.dates.append(session.startedAt)
                     exerciseStats[log.exerciseId]?.e1RMs.append(best.estimated1RM)
                 }
@@ -106,9 +109,9 @@ enum TrainingSummaryBuilder {
                 // a swapped-in lift's sets aren't comparable.
                 guard let slot, slot.exerciseId == log.exerciseId else { continue }
                 slotStats[slot.id]?.sessions += 1
-                if let best { slotStats[slot.id]?.bestSets.append(best) }
+                if let best, !easyDay { slotStats[slot.id]?.bestSets.append(best) }
                 let tracksTime = exercises[log.exerciseId]?.tracksTime ?? false
-                if !tracksTime, missedRepFloor(working, repsMin: slot.repsMin) {
+                if !tracksTime, !easyDay, missedRepFloor(working, repsMin: slot.repsMin) {
                     slotStats[slot.id]?.missedRepTargetSessions += 1
                 }
             }

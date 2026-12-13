@@ -37,6 +37,10 @@ enum ProgressionReason: Equatable {
     /// back into its slot after a block away). Re-establish the old top
     /// weight before adding to it.
     case returning(previousTopKg: Double, weeksAway: Int)
+    /// The lifter reported a rough day (`Readiness.adjusted`): no weight
+    /// goes up from `anchorKg`, and `lighter` means ~10% came off it.
+    /// Never produced by the service itself.
+    case easyDay(anchorKg: Double, lighter: Bool)
 }
 
 extension ProgressionReason {
@@ -52,6 +56,7 @@ extension ProgressionReason {
         case .hold: return "hold"
         case .newRepRange: return "newRepRange"
         case .returning: return "returning"
+        case .easyDay: return "easyDay"
         }
     }
 }
