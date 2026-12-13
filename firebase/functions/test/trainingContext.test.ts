@@ -4,9 +4,12 @@ import {
   buildProgramReport,
   collectAvoidedExerciseIds,
   diffWorkout,
+  dropUnsupportedHighlights,
   renderTrainingContext,
+  repairAvoidedExercises,
   sanitizeHighlights,
 } from "../src/trainingContext";
+import { verifiedChangeReport } from "../src/modifyWorkout";
 import {
   GenerateWorkoutPlanRequestSchema,
   ModifiedPlanResponseSchema,
@@ -49,27 +52,20 @@ const summary = {
   plannedSessionsPerWeek: 3,
   averageSessionsPerWeek: 2.5,
   averageDifficulty: 3.4,
+  difficultyRatings: 12,
   exercises: [
+    { exerciseId: "bench-press", name: "Bench Press", sessions: 10, trend: "progressing" },
+    { exerciseId: "bulgarian-split-squat", name: "Bulgarian Split Squat", sessions: 0, trend: "insufficientData" },
+  ],
+  slots: [
     {
-      exerciseId: "bench-press",
-      name: "Bench Press",
-      sessions: 10,
-      firstBest: { weight: 135, reps: 8 },
-      recentBest: { weight: 150, reps: 8 },
-      trend: "progressing",
-      missedRepTargetSessions: 0,
-      timesSkipped: 0,
-      timesSwappedOut: 0,
+      exerciseId: "bench-press", dayNumber: 1, repsMin: 3, repsMax: 5, sessions: 6,
+      earlyBest: { weight: 185, reps: 5 }, recentBest: { weight: 195, reps: 5 },
+      missedRepTargetSessions: 0, timesSkipped: 0, timesSwappedOut: 0,
     },
     {
-      exerciseId: "bulgarian-split-squat",
-      name: "Bulgarian Split Squat",
-      sessions: 2,
-      trend: "insufficientData",
-      missedRepTargetSessions: 0,
-      timesSkipped: 1,
-      timesSwappedOut: 4,
-      usualReplacementId: "reverse-lunge",
+      exerciseId: "bulgarian-split-squat", dayNumber: 4, repsMin: 8, repsMax: 12, sessions: 0,
+      missedRepTargetSessions: 0, timesSkipped: 1, timesSwappedOut: 4, usualReplacementId: "reverse-lunge",
     },
   ],
   days: [{ dayNumber: 4, name: "Lower B", plannedMinutes: 60, averageActualMinutes: 72, sessions: 5 }],
@@ -85,6 +81,11 @@ describe("PerformanceSummarySchema", () => {
 
   it("rejects unknown keys, so nothing unexpected rides along to the model", () => {
     expect(PerformanceSummarySchema.safeParse({ ...summary, email: "x@y.z" }).success).toBe(false);
+  });
+
+  it("rejects single-session weight snapshots on the per-exercise entry", () => {
+    const withSnapshot = { ...summary, exercises: [{ ...summary.exercises[0], firstBest: { weight: 1, reps: 1 } }] };
+    expect(PerformanceSummarySchema.safeParse(withSnapshot).success).toBe(false);
   });
 
   it("caps the number of exercises", () => {
@@ -166,6 +167,10 @@ describe("system prompts stay byte-stable", () => {
     for (const prompt of [WORKOUT_GENERATION_SYSTEM_PROMPT, WORKOUT_MODIFICATION_SYSTEM_PROMPT]) {
       expect(prompt).not.toMatch(/\$\{/);
       expect(prompt).toContain("plateaued");
+      // An example citing a first-vs-recent weight change gets copied
+      // more faithfully than the rule against it.
+      expect(prompt).not.toMatch(/from \d+ to \d+/);
+      expect(prompt).toContain('only for a lift whose trend is "progressing" or "declining"');
     }
   });
 });
@@ -305,5 +310,90 @@ describe("tools and responses", () => {
   it("sanitizeHighlights drops blanks and caps at six", () => {
     expect(sanitizeHighlights(null)).toEqual([]);
     expect(sanitizeHighlights(Array.from({ length: 9 }, (_, i) => `line ${i}`))).toHaveLength(6);
+  });
+});
+
+describe("dropUnsupportedHighlights", () => {
+  const sources = [PerformanceSummarySchema.parse(summary), 4, 12];
+
+  it("keeps lines whose numbers all come from the inputs", () => {
+    const lines = [
+      "Bench is progressing over the last 12 weeks, so it stays first.",
+      "Your heavy bench went from 185 to 195 lb.",
+      "Lower B runs 72 minutes against a 60-minute plan.",
+      "No numbers at all here.",
+    ];
+    expect(dropUnsupportedHighlights(lines, sources)).toEqual(lines);
+  });
+
+  it("drops a line quoting a number the model made up", () => {
+    expect(dropUnsupportedHighlights(["Your bench went from 135 to 150 lb."], sources)).toEqual([]);
+    expect(dropUnsupportedHighlights(["Thursday runs 17 minutes over."], sources)).toEqual([]);
+  });
+
+  it("reads thousands separators as one number", () => {
+    expect(dropUnsupportedHighlights(["1,200 total reps"], [1200])).toEqual(["1,200 total reps"]);
+  });
+});
+
+describe("repairAvoidedExercises", () => {
+  const catalog = [
+    { id: "dips", primaryMuscleGroup: "chest", movementPattern: "verticalPush", isCompound: true, equipment: ["bodyweight"] },
+    { id: "push-up", primaryMuscleGroup: "chest", movementPattern: "horizontalPush", isCompound: true, equipment: ["bodyweight"] },
+    { id: "db-press", primaryMuscleGroup: "chest", movementPattern: "horizontalPush", isCompound: true, equipment: ["dumbbell", "bench"] },
+    { id: "bench-press", primaryMuscleGroup: "chest", movementPattern: "horizontalPush", isCompound: true, equipment: ["barbell", "bench"] },
+    { id: "fly", primaryMuscleGroup: "chest", movementPattern: "isolation", isCompound: false, equipment: ["dumbbell"] },
+    { id: "curl", primaryMuscleGroup: "biceps", movementPattern: "isolation", isCompound: false, equipment: ["dumbbell"] },
+  ];
+  const warmUps = [{ id: "w", percentageOf1RM: 0.5, reps: 8, label: "50%" }];
+
+  it("swaps an avoided exercise for the closest allowed one not already in the day", () => {
+    const workout = day("d1", 1, [
+      { id: "g1", exercises: [slot("s1", "bench-press", { warmUpSets: warmUps })] },
+      { id: "g2", exercises: [slot("s2", "db-press")] },
+    ]);
+    const result = repairAvoidedExercises([workout], ["bench-press"], catalog, catalog);
+    expect(result?.replacements).toEqual([{ from: "bench-press", to: "push-up", dayNumber: 1 }]);
+    const repairedSlot = result!.workouts[0].exerciseGroups[0].exercises[0];
+    expect(repairedSlot.exerciseId).toBe("push-up");
+    expect(repairedSlot.id).toBe("s1");
+    expect(repairedSlot.warmUpSets).toBeNull(); // a push-up has no load to ramp
+  });
+
+  it("leaves an avoided exercise the original plan already had", () => {
+    const workout = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "dips")] }]);
+    expect(repairAvoidedExercises([workout], ["dips"], catalog, catalog, [workout])?.replacements).toEqual([]);
+  });
+
+  it("returns null when nothing can stand in", () => {
+    const workout = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "curl")] }]);
+    expect(repairAvoidedExercises([workout], ["curl"], catalog, catalog)).toBeNull();
+  });
+
+  it("repairs a plan where every attempt used avoided exercises", () => {
+    // What the last attempt does: the plan survives with replacements and
+    // no avoided id left in it.
+    const workout = day("d1", 1, [
+      { id: "g1", exercises: [slot("s1", "bench-press"), slot("s2", "dips")] },
+    ]);
+    const avoided = ["bench-press", "dips"];
+    const allowed = catalog.filter((ex) => !avoided.includes(ex.id));
+    const result = repairAvoidedExercises([workout], avoided, catalog, allowed);
+    expect(result).not.toBeNull();
+    expect(collectAvoidedExerciseIds(result!.workouts, avoided)).toEqual([]);
+    expect(result!.workouts[0].exerciseGroups[0].exercises.map((e) => e.exerciseId)).toEqual(["db-press", "push-up"]);
+  });
+});
+
+describe("verifiedChangeReport", () => {
+  it("keeps the counts and drops highlights with invented numbers", () => {
+    const before = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "bench-press")] }]);
+    const after = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "bench-press", { sets: 4 })] }]);
+    const report = verifiedChangeReport([before], [after], [
+      "Bench goes to 4 sets.",
+      "Bench went up 25 lb.",
+    ], [PerformanceSummarySchema.parse(summary)]);
+    expect(report.proposedChanges).toBe(1);
+    expect(report.highlights).toEqual(["Bench goes to 4 sets."]);
   });
 });

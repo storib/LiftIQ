@@ -13,7 +13,10 @@ import {
 import {
   buildProgramReport,
   collectAvoidedExerciseIds,
+  dropUnsupportedHighlights,
   renderTrainingContext,
+  repairAvoidedExercises,
+  sanitizeHighlights,
 } from "./trainingContext";
 import { CLAUDE_MODEL, THINKING_DISABLED } from "./models";
 import { assertWithinDailyQuota } from "./rateLimit";
@@ -551,17 +554,24 @@ ${trainingContextBlock}` : ""}`;
           );
           continue;
         }
-        const avoidedUsed = collectAvoidedExerciseIds(parsed.data.workouts, avoidedExerciseIds);
+        let candidatePlan = parsed.data;
+        const avoidedUsed = collectAvoidedExerciseIds(candidatePlan.workouts, avoidedExerciseIds);
         if (avoidedUsed.length > 0) {
+          // Retry first; on the last attempt swap them for the closest
+          // allowed exercise rather than fail the lifter's whole request.
+          const repaired = i === maxAttempts - 1
+            ? repairAvoidedExercises(candidatePlan.workouts, avoidedExerciseIds, exercises, availableExercises)
+            : null;
           console.error(
             `generateWorkoutPlan attempt ${i + 1}/${maxAttempts} used avoided exercises`,
-            { avoidedUsed },
+            { avoidedUsed, repaired: repaired?.replacements ?? null },
           );
-          continue;
+          if (!repaired) continue;
+          candidatePlan = { ...candidatePlan, workouts: repaired.workouts };
         }
-        plan = parsed.data;
+        plan = candidatePlan;
         const notes = ProgramNotesSchema.safeParse(attempt.toolInput);
-        programNotes = notes.success ? (notes.data.programNotes ?? []) : [];
+        programNotes = notes.success ? sanitizeHighlights(notes.data.programNotes) : [];
         break;
       }
 
@@ -667,13 +677,19 @@ ${trainingContextBlock}` : ""}`;
       // The plan's fields stay at the top level so older app builds decode
       // the response unchanged; programReport is extra and ignored by them.
       const previousExerciseIds = performanceSummary?.previousPrograms?.[0]?.exerciseIds ?? null;
+      const report = buildProgramReport(normalizedPlan, previousExerciseIds);
       return {
         ...normalizedPlan,
-        programReport: buildProgramReport(
-          normalizedPlan,
-          previousExerciseIds,
-          performanceSummary ? programNotes : [],
-        ),
+        programReport: {
+          ...report,
+          // Notes are shown as facts: any line quoting a number found in
+          // neither the history nor the plan is dropped.
+          highlights: performanceSummary
+            ? dropUnsupportedHighlights(programNotes, [
+              performanceSummary, normalizedPlan, report.keptFromPrevious, report.newExercises,
+            ])
+            : [],
+        },
       };
     } catch (error: any) {
       console.error("generateWorkoutPlan failed", {

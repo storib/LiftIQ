@@ -20,7 +20,10 @@ import {
 import {
   buildChangeReport,
   collectAvoidedExerciseIds,
+  dropUnsupportedHighlights,
   renderTrainingContext,
+  repairAvoidedExercises,
+  type ChangeReport,
 } from "./trainingContext";
 import { CLAUDE_MODEL, THINKING_DISABLED } from "./models";
 import { assertWithinDailyQuota } from "./rateLimit";
@@ -153,6 +156,23 @@ export function collectInvalidExerciseIds(
         .filter((exerciseId) => !allowedIds.has(exerciseId)),
     ),
   );
+}
+
+// The diff's counts, plus the model's highlights minus any line quoting a
+// number found in neither its inputs nor the counts. Pure; exported for tests.
+export function verifiedChangeReport(
+  original: readonly Workout[],
+  modified: readonly Workout[],
+  highlights: readonly string[] | null | undefined,
+  inputs: readonly unknown[],
+): ChangeReport {
+  const report = buildChangeReport(original, modified, highlights ?? []);
+  return {
+    ...report,
+    highlights: dropUnsupportedHighlights(report.highlights, [
+      ...inputs, modified, report.proposedChanges, report.retainedExercises,
+    ]),
+  };
 }
 
 export const modifyWorkout = onCall(
@@ -335,21 +355,31 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             });
             continue;
           }
+          let modifiedPlan = parsed.data.plan;
           const avoidedUsed = collectAvoidedExerciseIds(
-            parsed.data.plan.workouts, avoidedExerciseIds, plan!.workouts,
+            modifiedPlan.workouts, avoidedExerciseIds, plan!.workouts,
           );
           if (avoidedUsed.length > 0) {
+            const repaired = i === maxAttempts - 1
+              ? repairAvoidedExercises(
+                modifiedPlan.workouts, avoidedExerciseIds, exercises, availableExercises, plan!.workouts,
+              )
+              : null;
             console.error(`modifyWorkout attempt ${i + 1}/${maxAttempts} added avoided exercises`, {
               avoidedUsed,
+              repaired: repaired?.replacements ?? null,
             });
-            continue;
+            if (!repaired) continue;
+            modifiedPlan = { ...modifiedPlan, workouts: repaired.workouts };
           }
-          const normalized = normalizeModifiedPlan(plan!, parsed.data.plan, request.auth.uid);
+          const normalized = normalizeModifiedPlan(plan!, modifiedPlan, request.auth.uid);
           await writeUsageLog(true);
           return {
             scope,
             changeSummary: parsed.data.changeSummary,
-            changeReport: buildChangeReport(plan!.workouts, normalized.workouts, parsed.data.highlights ?? []),
+            changeReport: verifiedChangeReport(
+              plan!.workouts, normalized.workouts, parsed.data.highlights, [performanceSummary, plan],
+            ),
             plan: normalized,
           };
         } else {
@@ -367,21 +397,31 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             });
             continue;
           }
+          let modifiedWorkout = parsed.data.workout;
           const avoidedUsed = collectAvoidedExerciseIds(
-            [parsed.data.workout], avoidedExerciseIds, [workout!],
+            [modifiedWorkout], avoidedExerciseIds, [workout!],
           );
           if (avoidedUsed.length > 0) {
+            const repaired = i === maxAttempts - 1
+              ? repairAvoidedExercises(
+                [modifiedWorkout], avoidedExerciseIds, exercises, availableExercises, [workout!],
+              )
+              : null;
             console.error(`modifyWorkout attempt ${i + 1}/${maxAttempts} added avoided exercises`, {
               avoidedUsed,
+              repaired: repaired?.replacements ?? null,
             });
-            continue;
+            if (!repaired) continue;
+            modifiedWorkout = repaired.workouts[0];
           }
-          const normalized = normalizeModifiedWorkout(workout!, parsed.data.workout);
+          const normalized = normalizeModifiedWorkout(workout!, modifiedWorkout);
           await writeUsageLog(true);
           return {
             scope,
             changeSummary: parsed.data.changeSummary,
-            changeReport: buildChangeReport([workout!], [normalized], parsed.data.highlights ?? []),
+            changeReport: verifiedChangeReport(
+              [workout!], [normalized], parsed.data.highlights, [performanceSummary, workout, plan],
+            ),
             workout: normalized,
           };
         }

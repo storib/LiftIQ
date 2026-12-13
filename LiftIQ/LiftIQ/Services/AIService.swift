@@ -110,6 +110,10 @@ final class AIService {
             guard !context.isEmpty,
                   ns.domain.lowercased().contains("functions"),
                   ns.code == FunctionsErrorCode.invalidArgument.rawValue else { throw error }
+            // Expected only until the functions deploy; after it, this
+            // firing means the summary itself was rejected and history is
+            // being silently dropped.
+            betaEvents.log("ai_context_fallback", ["function": name])
             return try await callable.call(base).data
         }
     }

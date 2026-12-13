@@ -17,17 +17,32 @@ struct TrainingSummary: Encodable, Equatable {
         case progressing, declining, unclear, insufficientData
     }
 
+    /// Strength direction per exercise across every day it appears on
+    /// (e1RM normalizes across rep ranges).
     struct ExercisePerformance: Encodable, Equatable {
         let exerciseId: String
         let name: String
         let sessions: Int
-        let firstBest: BestSet?
-        let recentBest: BestSet?
         /// `StrengthTrend` verdict over the window — gated at ~90%, so
         /// "unclear" is the normal answer and never a plateau.
         let trend: Trend
-        /// Sessions where even the best set at the top weight missed the
-        /// bottom of that slot's prescribed range.
+    }
+
+    /// One exercise on one day of the plan under review, so heavy and
+    /// volume days of a lift are separate and the model knows which day's
+    /// prescription a signal belongs to.
+    struct SlotPerformance: Encodable, Equatable {
+        let exerciseId: String
+        let dayNumber: Int
+        let repsMin: Int
+        let repsMax: Int
+        let sessions: Int
+        /// Best set of the slot's first three sessions; nil under four.
+        let earlyBest: BestSet?
+        /// Best set of the slot's last three sessions; nil under four.
+        let recentBest: BestSet?
+        /// Sessions where even the best set at the top weight missed
+        /// `repsMin`.
         let missedRepTargetSessions: Int
         let timesSkipped: Int
         let timesSwappedOut: Int
@@ -56,8 +71,11 @@ struct TrainingSummary: Encodable, Equatable {
     let plannedSessionsPerWeek: Int?
     let averageSessionsPerWeek: Double
     let averageDifficulty: Double?
+    /// Sessions that carry a difficulty rating.
+    let difficultyRatings: Int
     let averageRPE: Double?
     let exercises: [ExercisePerformance]
+    let slots: [SlotPerformance]
     let days: [DayPerformance]
     let previousPrograms: [ProgramHistoryEntry]
 }

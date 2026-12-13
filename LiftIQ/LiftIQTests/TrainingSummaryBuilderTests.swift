@@ -75,6 +75,10 @@ final class TrainingSummaryBuilderTests: XCTestCase {
         summary?.exercises.first { $0.exerciseId == id }
     }
 
+    private func slotEntry(_ summary: TrainingSummary?, day: Int, _ id: String) -> TrainingSummary.SlotPerformance? {
+        summary?.slots.first { $0.dayNumber == day && $0.exerciseId == id }
+    }
+
     // MARK: - Tests
 
     func testHeavyAndVolumeDaysAreGradedAgainstTheirOwnRepFloors() {
@@ -87,12 +91,16 @@ final class TrainingSummaryBuilderTests: XCTestCase {
             session(daysAgo: 3, day: "heavy", [log("bench", slot: "bench-heavy", [set(92.5, 4)])]),
             session(daysAgo: 1, day: "volume", [log("bench", slot: "bench-volume", [set(65, 8), set(60, 10)])]),
         ]
-        let bench = entry(build(sessions, plans: [p], active: p), "bench")
-        XCTAssertEqual(bench?.sessions, 4)
-        // Only the last volume day missed: its top weight (65) managed 8 of
-        // the 10-rep floor. Heavy-day fives never count against the volume
-        // day's floor, and the 60 kg × 10 back-off set doesn't rescue it.
-        XCTAssertEqual(bench?.missedRepTargetSessions, 1)
+        let summary = build(sessions, plans: [p], active: p)
+        XCTAssertEqual(entry(summary, "bench")?.sessions, 4, "one strength history across both days")
+        // Two slot entries, each against its own range. Only the last volume
+        // day missed: its top weight (65) managed 8 of the 10-rep floor, and
+        // the 60 kg × 10 back-off set doesn't rescue it.
+        XCTAssertEqual(slotEntry(summary, day: 1, "bench")?.missedRepTargetSessions, 0)
+        XCTAssertEqual(slotEntry(summary, day: 1, "bench")?.repsMax, 5)
+        XCTAssertEqual(slotEntry(summary, day: 2, "bench")?.missedRepTargetSessions, 1)
+        XCTAssertEqual(slotEntry(summary, day: 2, "bench")?.repsMin, 10)
+        XCTAssertNil(slotEntry(summary, day: 2, "bench")?.recentBest, "two sessions are too few to compare")
     }
 
     func testRepeatedSwapsNameTheUsualReplacement() {
@@ -101,8 +109,9 @@ final class TrainingSummaryBuilderTests: XCTestCase {
             session(daysAgo: Double(i * 7), day: "lower", [log("reverse-lunge", slot: "s-bss", [set(20, 10)])])
         }
         let summary = build(sessions, plans: [p], active: p)
-        XCTAssertEqual(entry(summary, "bulgarian-split-squat")?.timesSwappedOut, 4)
-        XCTAssertEqual(entry(summary, "bulgarian-split-squat")?.usualReplacementId, "reverse-lunge")
+        XCTAssertEqual(slotEntry(summary, day: 1, "bulgarian-split-squat")?.timesSwappedOut, 4)
+        XCTAssertEqual(slotEntry(summary, day: 1, "bulgarian-split-squat")?.usualReplacementId, "reverse-lunge")
+        XCTAssertEqual(slotEntry(summary, day: 1, "bulgarian-split-squat")?.sessions, 0, "lunge sets aren't the slot's own")
         XCTAssertEqual(entry(summary, "reverse-lunge")?.sessions, 4)
     }
 
@@ -123,8 +132,8 @@ final class TrainingSummaryBuilderTests: XCTestCase {
             session(daysAgo: 2, day: "upper", adapted: true, [log("bench", slot: "s-bench", [set(60, 10)])]),
         ]
         let summary = build(sessions, plans: [p], active: p)
-        XCTAssertEqual(entry(summary, "fly")?.timesSkipped, 2)
-        XCTAssertNil(entry(summary, "curl"), "an optional slot left out is not a skip")
+        XCTAssertEqual(slotEntry(summary, day: 1, "fly")?.timesSkipped, 2)
+        XCTAssertNil(slotEntry(summary, day: 1, "curl"), "an optional slot left out is not a skip")
     }
 
     func testSessionsWithoutSlotIdsAddHistoryButNoSlotSignals() {
@@ -134,8 +143,7 @@ final class TrainingSummaryBuilderTests: XCTestCase {
             plans: [p], active: p
         )
         XCTAssertEqual(entry(summary, "bench")?.sessions, 1)
-        XCTAssertEqual(entry(summary, "bench")?.missedRepTargetSessions, 0)
-        XCTAssertNil(entry(summary, "fly"), "an old session can't tell a removal from a swap")
+        XCTAssertEqual(summary?.slots, [], "an old session can't tell a removal from a swap")
     }
 
     func testDayDurationsAverageRealSessionsOnTheActivePlan() {
@@ -152,21 +160,24 @@ final class TrainingSummaryBuilderTests: XCTestCase {
         )])
     }
 
-    func testBestSetsAreInDisplayUnitsAndAveragesAreRounded() {
+    func testBestSetsCompareRunsOfSessionsInDisplayUnitsAndAveragesAreRounded() {
         let p = plan("plan", [day("upper", 1, [slot("s-bench", "bench")])])
-        let sessions = [
-            session(daysAgo: 20, day: "upper", mood: 3, [log("bench", slot: "s-bench", [set(61.235, 8, rpe: 8)])]),
-            session(daysAgo: 2, day: "upper", mood: 4, [log("bench", slot: "s-bench", [set(68.04, 8, rpe: 9)])]),
-        ]
+        let weights: [Double] = [61.235, 58, 60, 66, 68.04]
+        let sessions = weights.enumerated().map { index, kg in
+            session(daysAgo: Double(20 - index * 4), day: "upper", mood: index < 2 ? 3 : (index == 2 ? 4 : nil),
+                    [log("bench", slot: "s-bench", [set(kg, 8, rpe: index == 0 ? 8 : (index == 1 ? 9 : nil))])])
+        }
         let summary = build(sessions, plans: [p], active: p, unit: .imperial)
+        let bench = slotEntry(summary, day: 1, "bench")
         XCTAssertEqual(summary?.weightUnit, "lb")
-        XCTAssertEqual(entry(summary, "bench")?.firstBest, .init(weight: 135, reps: 8))
-        XCTAssertEqual(entry(summary, "bench")?.recentBest, .init(weight: 150, reps: 8))
-        XCTAssertEqual(entry(summary, "bench")?.trend, .insufficientData, "two sessions can't show a trend")
-        XCTAssertEqual(summary?.averageDifficulty, 3.5)
+        XCTAssertEqual(bench?.earlyBest, .init(weight: 135, reps: 8), "best of the first three, not the first")
+        XCTAssertEqual(bench?.recentBest, .init(weight: 150, reps: 8), "best of the last three")
+        XCTAssertEqual(entry(summary, "bench")?.trend, .insufficientData, "five sessions can't show a trend")
+        XCTAssertEqual(summary?.averageDifficulty, 3.3)
+        XCTAssertEqual(summary?.difficultyRatings, 3)
         XCTAssertEqual(summary?.averageRPE, 8.5)
         // First session 20 days ago → 3 weeks of training, not 12.
-        XCTAssertEqual(summary?.averageSessionsPerWeek, 0.7)
+        XCTAssertEqual(summary?.averageSessionsPerWeek, 1.7)
     }
 
     func testPreviousProgramsSkipThePlanBeingEditedAndNothingMeansNil() {
@@ -193,15 +204,17 @@ final class TrainingSummaryBuilderTests: XCTestCase {
         // PerformanceSummarySchema is .strict(): any other key is a rejected request.
         let allowed: Set<String> = [
             "windowWeeks", "weightUnit", "sessionsCompleted", "plannedSessionsPerWeek", "averageSessionsPerWeek",
-            "averageDifficulty", "averageRPE", "exercises", "days", "previousPrograms",
+            "averageDifficulty", "difficultyRatings", "averageRPE", "exercises", "slots", "days", "previousPrograms",
         ]
         XCTAssertTrue(Set(json.keys).isSubset(of: allowed))
         let exercise = try XCTUnwrap((json["exercises"] as? [[String: Any]])?.first)
-        let exerciseKeys: Set<String> = [
-            "exerciseId", "name", "sessions", "firstBest", "recentBest", "trend",
+        XCTAssertEqual(Set(exercise.keys), ["exerciseId", "name", "sessions", "trend"])
+        let slot = try XCTUnwrap((json["slots"] as? [[String: Any]])?.first)
+        let slotKeys: Set<String> = [
+            "exerciseId", "dayNumber", "repsMin", "repsMax", "sessions", "earlyBest", "recentBest",
             "missedRepTargetSessions", "timesSkipped", "timesSwappedOut", "usualReplacementId",
         ]
-        XCTAssertTrue(Set(exercise.keys).isSubset(of: exerciseKeys))
+        XCTAssertTrue(Set(slot.keys).isSubset(of: slotKeys))
     }
 
     func testChangeReportCountsLine() {

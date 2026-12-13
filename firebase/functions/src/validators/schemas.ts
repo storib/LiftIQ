@@ -49,17 +49,30 @@ const PerformanceSetSchema = z.object({
   reps: z.number().int().min(0).max(300),
 }).strict();
 
-// Per-exercise history over the summary window, built on the device by
-// TrainingSummaryBuilder. `trend` is the client's StrengthTrend verdict, a
-// statistically gated call (~90% one-sided) — "unclear" is the expected
-// answer for most lifts and is not a plateau.
+// Per-exercise strength direction over the summary window. `trend` is the
+// client's StrengthTrend verdict (e1RM normalizes across rep ranges, so one
+// verdict per exercise is sound) — a statistically gated call (~90%
+// one-sided); "unclear" is the expected answer and is not a plateau.
 export const ExercisePerformanceSchema = z.object({
   exerciseId: z.string().min(1).max(200),
   name: z.string().min(1).max(120),
   sessions: z.number().int().min(0).max(500),
-  firstBest: PerformanceSetSchema.nullable().optional(),
-  recentBest: PerformanceSetSchema.nullable().optional(),
   trend: z.enum(["progressing", "declining", "unclear", "insufficientData"]),
+}).strict();
+
+// Per plan slot (exercise on one day of the plan being reviewed), so the
+// model knows WHICH day's prescription a signal belongs to: heavy and
+// volume days of one lift are separate entries. earlyBest/recentBest are
+// the best set (by e1RM) of the slot's first and last three sessions —
+// only sent with at least four sessions, never single-session snapshots.
+export const SlotPerformanceSchema = z.object({
+  exerciseId: z.string().min(1).max(200),
+  dayNumber: z.number().int().min(1).max(14),
+  repsMin: z.number().int().min(1).max(300),
+  repsMax: z.number().int().min(1).max(300),
+  sessions: z.number().int().min(0).max(500),
+  earlyBest: PerformanceSetSchema.nullable().optional(),
+  recentBest: PerformanceSetSchema.nullable().optional(),
   missedRepTargetSessions: z.number().int().min(0).max(500),
   timesSkipped: z.number().int().min(0).max(500),
   timesSwappedOut: z.number().int().min(0).max(500),
@@ -91,8 +104,12 @@ export const PerformanceSummarySchema = z.object({
   plannedSessionsPerWeek: z.number().int().min(1).max(7).nullable().optional(),
   averageSessionsPerWeek: z.number().min(0).max(14),
   averageDifficulty: z.number().min(1).max(5).nullable().optional(),
+  // How many sessions carry a difficulty rating — two "Brutal" ratings are
+  // not a pattern.
+  difficultyRatings: z.number().int().min(0).max(2000),
   averageRPE: z.number().min(1).max(10).nullable().optional(),
   exercises: z.array(ExercisePerformanceSchema).max(40),
+  slots: z.array(SlotPerformanceSchema).max(60),
   days: z.array(DayPerformanceSchema).max(7),
   previousPrograms: z.array(ProgramHistoryEntrySchema).max(3),
 }).strict();

@@ -96,6 +96,94 @@ export function sanitizeHighlights(lines: readonly string[] | null | undefined):
     .slice(0, 6);
 }
 
+// Highlights are the model's words shown as facts, so a line quoting a
+// number that appears nowhere in what the model was given (the summary, the
+// plans) or in the server's own counts is dropped rather than shown. Words
+// like "four times" are not caught; digits are. Pure and exported for tests.
+export function dropUnsupportedHighlights(
+  lines: readonly string[],
+  sources: readonly unknown[],
+): string[] {
+  const allowed = new Set<number>();
+  for (const source of sources) {
+    const text = typeof source === "string" ? source : JSON.stringify(source ?? null);
+    for (const match of text.matchAll(/\d+(?:\.\d+)?/g)) allowed.add(Number(match[0]));
+  }
+  return lines.filter((line) =>
+    [...line.replace(/(\d),(\d{3})/g, "$1$2").matchAll(/\d+(?:\.\d+)?/g)]
+      .every((match) => allowed.has(Number(match[0]))),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Avoided-exercise repair
+
+export type CatalogExercise = {
+  id: string;
+  primaryMuscleGroup?: unknown;
+  movementPattern?: unknown;
+  isCompound?: unknown;
+  equipment?: unknown;
+};
+
+const UNLOADED_EQUIPMENT = new Set(["bodyweight", "bands", "pullUpBar", "bench"]);
+
+// Last-attempt safety net: rather than failing the whole request because the
+// model kept an avoided exercise (likely in a small home gym), swap each one
+// it introduced for the closest allowed exercise — same primary muscle,
+// then same movement pattern, then same compound-ness — that isn't already
+// in that workout. Returns null when some slot has no candidate at all, so
+// the caller still fails honestly. Pure and exported for tests.
+export function repairAvoidedExercises<W extends Workout>(
+  workouts: readonly W[],
+  avoidedIds: readonly string[],
+  allExercises: readonly CatalogExercise[],
+  allowedExercises: readonly CatalogExercise[],
+  baseline: readonly Workout[] = [],
+): { workouts: W[]; replacements: Array<{ from: string; to: string; dayNumber: number }> } | null {
+  const avoided = new Set(avoidedIds);
+  const existing = new Set(exerciseIdsIn(baseline));
+  const byId = new Map(allExercises.map((ex) => [ex.id, ex]));
+  const replacements: Array<{ from: string; to: string; dayNumber: number }> = [];
+
+  const repaired: W[] = [];
+  for (const workout of workouts) {
+    const inWorkout = new Set(exerciseIdsIn([workout]));
+    const groups = [];
+    for (const group of workout.exerciseGroups) {
+      const exercises = [];
+      for (const slot of group.exercises) {
+        if (!avoided.has(slot.exerciseId) || existing.has(slot.exerciseId)) {
+          exercises.push(slot);
+          continue;
+        }
+        const original = byId.get(slot.exerciseId);
+        const candidate = allowedExercises
+          .filter((ex) =>
+            !avoided.has(ex.id) &&
+            !inWorkout.has(ex.id) &&
+            original !== undefined &&
+            ex.primaryMuscleGroup === original.primaryMuscleGroup)
+          .map((ex) => ({
+            ex,
+            score: (ex.movementPattern === original?.movementPattern ? 2 : 0) +
+              (ex.isCompound === original?.isCompound ? 1 : 0),
+          }))
+          .sort((a, b) => b.score - a.score || (a.ex.id < b.ex.id ? -1 : a.ex.id > b.ex.id ? 1 : 0))[0]?.ex;
+        if (!candidate) return null;
+        inWorkout.add(candidate.id);
+        replacements.push({ from: slot.exerciseId, to: candidate.id, dayNumber: workout.dayNumber });
+        const unloaded = Array.isArray(candidate.equipment) &&
+          candidate.equipment.every((eq) => typeof eq === "string" && UNLOADED_EQUIPMENT.has(eq));
+        exercises.push({ ...slot, exerciseId: candidate.id, warmUpSets: unloaded ? null : slot.warmUpSets });
+      }
+      groups.push({ ...group, exercises });
+    }
+    repaired.push({ ...workout, exerciseGroups: groups });
+  }
+  return { workouts: repaired, replacements };
+}
+
 // ---------------------------------------------------------------------------
 // Change report
 

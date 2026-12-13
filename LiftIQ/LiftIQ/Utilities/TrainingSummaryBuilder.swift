@@ -17,6 +17,10 @@ import Foundation
 enum TrainingSummaryBuilder {
     static let windowWeeks = 12
     static let maxExercises = 40
+    static let maxSlots = 60
+    /// earlyBest/recentBest compare the best of the first and last three
+    /// sessions, so they need at least four.
+    static let minSessionsForBestSets = 4
     static let maxPreviousPrograms = 3
     static let maxProgramExerciseIds = 80
     /// Durations past this are forgotten sessions, not long workouts.
@@ -50,21 +54,18 @@ enum TrainingSummaryBuilder {
         guard !completed.isEmpty || !previousPrograms.isEmpty else { return nil }
 
         let plansById = Dictionary(plans.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var stats: [String: ExerciseStats] = [:]
-        var durations: [String: [Int]] = [:]  // active-plan day id → minutes
-
-        func touch(_ exerciseId: String, fallbackName: String?) {
-            if stats[exerciseId] == nil {
-                stats[exerciseId] = ExerciseStats(
-                    name: exercises[exerciseId]?.name ?? fallbackName ?? exerciseId
-                )
-            }
-        }
+        // Slot signals describe the plan under review: the one being edited,
+        // else the active plan (the "previous" program for a new one).
+        let slotPlan = currentPlanId.flatMap { plansById[$0] } ?? activePlan
+        var exerciseStats: [String: ExerciseStats] = [:]
+        var slotStats: [String: SlotStats] = [:]  // slot plan's PlannedExercise.id
+        var durations: [String: [Int]] = [:]  // slot-plan day id → minutes
 
         for session in completed {
             let plan = session.planId.flatMap { plansById[$0] }
             let day = plan?.workouts.first { $0.id == session.workoutTemplateId }
-            let slots = day.map(Self.slotsById) ?? [:]
+            let onSlotPlan = plan != nil && plan?.id == slotPlan?.id
+            let slots = onSlotPlan ? (day.map(Self.slotsById) ?? [:]) : [:]
             // Adapted sessions were shortened or re-equipped on purpose;
             // their missing exercises and shorter times say nothing about
             // the plan.
@@ -72,47 +73,61 @@ enum TrainingSummaryBuilder {
 
             for log in session.exerciseLogs {
                 let slot = log.plannedExerciseId.flatMap { slots[$0] }
-                touch(log.exerciseId, fallbackName: log.exerciseName)
-
+                if let slot, let day, slotStats[slot.id] == nil {
+                    slotStats[slot.id] = SlotStats(planned: slot, dayNumber: day.dayNumber)
+                }
                 if let slot, slot.exerciseId != log.exerciseId {
-                    touch(slot.exerciseId, fallbackName: nil)
-                    stats[slot.exerciseId]?.timesSwappedOut += 1
-                    stats[slot.exerciseId]?.replacements[log.exerciseId, default: 0] += 1
+                    slotStats[slot.id]?.timesSwappedOut += 1
+                    slotStats[slot.id]?.replacements[log.exerciseId, default: 0] += 1
                 }
 
                 let working = log.sets.filter { $0.setType == .working && $0.hasLoggedWork }
                 guard !working.isEmpty else {
-                    if let slot, !slot.isOptional, !adapted {
-                        stats[log.exerciseId]?.timesSkipped += 1
+                    if let slot, !slot.isOptional, !adapted, slot.exerciseId == log.exerciseId {
+                        slotStats[slot.id]?.timesSkipped += 1
                     }
                     continue
                 }
 
-                stats[log.exerciseId]?.sessions += 1
-                if let best = working.filter({ $0.weightKg > 0 && $0.reps > 0 })
-                    .max(by: { $0.estimated1RM < $1.estimated1RM }) {
-                    stats[log.exerciseId]?.observe(best, at: session.startedAt)
+                let best = working.filter { $0.weightKg > 0 && $0.reps > 0 }
+                    .max { $0.estimated1RM < $1.estimated1RM }
+                if exerciseStats[log.exerciseId] == nil {
+                    exerciseStats[log.exerciseId] = ExerciseStats(
+                        name: exercises[log.exerciseId]?.name ?? log.exerciseName
+                    )
+                }
+                exerciseStats[log.exerciseId]?.sessions += 1
+                if let best {
+                    exerciseStats[log.exerciseId]?.dates.append(session.startedAt)
+                    exerciseStats[log.exerciseId]?.e1RMs.append(best.estimated1RM)
                 }
 
+                // A slot's own numbers only count the exercise it prescribes;
+                // a swapped-in lift's sets aren't comparable.
+                guard let slot, slot.exerciseId == log.exerciseId else { continue }
+                slotStats[slot.id]?.sessions += 1
+                if let best { slotStats[slot.id]?.bestSets.append(best) }
                 let tracksTime = exercises[log.exerciseId]?.tracksTime ?? false
-                if let slot, !tracksTime, missedRepFloor(working, repsMin: slot.repsMin) {
-                    stats[log.exerciseId]?.missedRepTargetSessions += 1
+                if !tracksTime, missedRepFloor(working, repsMin: slot.repsMin) {
+                    slotStats[slot.id]?.missedRepTargetSessions += 1
                 }
             }
 
             // Slots the session never materialized (removed "just for
             // today"). Only countable when the logs carry slot ids — older
             // sessions can't tell a removal from a swap.
-            if let day, !adapted, session.exerciseLogs.contains(where: { $0.plannedExerciseId != nil }) {
+            if onSlotPlan, let day, !adapted, session.exerciseLogs.contains(where: { $0.plannedExerciseId != nil }) {
                 let present = Set(session.exerciseLogs.compactMap(\.plannedExerciseId))
                 for slot in day.exerciseGroups.flatMap(\.exercises)
                 where !slot.isOptional && !present.contains(slot.id) {
-                    touch(slot.exerciseId, fallbackName: nil)
-                    stats[slot.exerciseId]?.timesSkipped += 1
+                    if slotStats[slot.id] == nil {
+                        slotStats[slot.id] = SlotStats(planned: slot, dayNumber: day.dayNumber)
+                    }
+                    slotStats[slot.id]?.timesSkipped += 1
                 }
             }
 
-            if let day, !adapted, let plan, plan.id == activePlan?.id, session.durationSeconds > 0 {
+            if onSlotPlan, let day, !adapted, session.durationSeconds > 0 {
                 let minutes = Int((Double(session.durationSeconds) / 60).rounded())
                 if minutes <= maxPlausibleMinutes {
                     durations[day.id, default: []].append(minutes)
@@ -120,37 +135,54 @@ enum TrainingSummaryBuilder {
             }
         }
 
-        let activeExerciseIds = Set(
-            (activePlan?.workouts ?? []).flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.exerciseId) }
+        let planExerciseIds = Set(
+            (slotPlan?.workouts ?? []).flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.exerciseId) }
         )
-        let ranked = stats
-            .filter { $0.value.hasSignal }
+        let exercisePerformance = exerciseStats
             .sorted { lhs, rhs in
-                let lhsActive = activeExerciseIds.contains(lhs.key)
-                let rhsActive = activeExerciseIds.contains(rhs.key)
-                if lhsActive != rhsActive { return lhsActive }
+                let lhsInPlan = planExerciseIds.contains(lhs.key)
+                let rhsInPlan = planExerciseIds.contains(rhs.key)
+                if lhsInPlan != rhsInPlan { return lhsInPlan }
                 if lhs.value.sessions != rhs.value.sessions { return lhs.value.sessions > rhs.value.sessions }
                 return lhs.key < rhs.key
             }
             .prefix(maxExercises)
+            .map { exerciseId, entry in
+                TrainingSummary.ExercisePerformance(
+                    exerciseId: exerciseId,
+                    name: clippedName(entry.name, fallback: exerciseId),
+                    sessions: min(entry.sessions, 500),
+                    trend: trend(dates: entry.dates, e1RMs: entry.e1RMs)
+                )
+            }
 
-        let exercisePerformance = ranked.map { exerciseId, entry in
-            TrainingSummary.ExercisePerformance(
-                exerciseId: exerciseId,
-                name: clippedName(entry.name, fallback: exerciseId),
-                sessions: min(entry.sessions, 500),
-                firstBest: entry.firstBest.map { bestSet($0, unitSystem: unitSystem) },
-                recentBest: entry.recentBest.map { bestSet($0, unitSystem: unitSystem) },
-                trend: trend(dates: entry.dates, e1RMs: entry.e1RMs),
-                missedRepTargetSessions: min(entry.missedRepTargetSessions, 500),
-                timesSkipped: min(entry.timesSkipped, 500),
-                timesSwappedOut: min(entry.timesSwappedOut, 500),
-                usualReplacementId: entry.replacements
-                    .max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key
-            )
-        }
+        // Plan order: day, then position within the day.
+        let slotOrder = (slotPlan?.workouts ?? [])
+            .sorted { $0.dayNumber < $1.dayNumber }
+            .flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.id) }
+        let slotPerformance = slotOrder
+            .compactMap { slotStats[$0] }
+            .filter { (1...14).contains($0.dayNumber) }
+            .prefix(maxSlots)
+            .map { entry -> TrainingSummary.SlotPerformance in
+                let comparable = entry.bestSets.count >= minSessionsForBestSets
+                return TrainingSummary.SlotPerformance(
+                    exerciseId: entry.exerciseId,
+                    dayNumber: entry.dayNumber,
+                    repsMin: min(max(entry.repsMin, 1), 300),
+                    repsMax: min(max(entry.repsMax, 1), 300),
+                    sessions: min(entry.sessions, 500),
+                    earlyBest: comparable ? Self.best(of: entry.bestSets.prefix(3), unitSystem: unitSystem) : nil,
+                    recentBest: comparable ? Self.best(of: entry.bestSets.suffix(3), unitSystem: unitSystem) : nil,
+                    missedRepTargetSessions: min(entry.missedRepTargetSessions, 500),
+                    timesSkipped: min(entry.timesSkipped, 500),
+                    timesSwappedOut: min(entry.timesSwappedOut, 500),
+                    usualReplacementId: entry.replacements
+                        .max { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }?.key
+                )
+            }
 
-        let days = (activePlan?.workouts ?? [])
+        let days = (slotPlan?.workouts ?? [])
             .filter { (1...14).contains($0.dayNumber) }
             .compactMap { day -> TrainingSummary.DayPerformance? in
                 guard let minutes = durations[day.id], !minutes.isEmpty else { return nil }
@@ -178,8 +210,10 @@ enum TrainingSummaryBuilder {
             plannedSessionsPerWeek: activePlan.map { min(7, max(1, $0.workoutsPerWeek)) },
             averageSessionsPerWeek: sessionsPerWeek(completed, windowStart: start, now: now),
             averageDifficulty: oneDecimal(mean(moods)),
+            difficultyRatings: min(moods.count, 2000),
             averageRPE: oneDecimal(mean(rpes)),
             exercises: Array(exercisePerformance),
+            slots: Array(slotPerformance),
             days: Array(days),
             previousPrograms: previousPrograms
         )
@@ -192,24 +226,33 @@ enum TrainingSummaryBuilder {
         var sessions = 0
         var dates: [Date] = []
         var e1RMs: [Double] = []
-        var firstBest: SetLog?
-        var recentBest: SetLog?
+    }
+
+    private struct SlotStats {
+        let exerciseId: String
+        let dayNumber: Int
+        let repsMin: Int
+        let repsMax: Int
+        var sessions = 0
+        /// Best set per session, oldest first.
+        var bestSets: [SetLog] = []
         var missedRepTargetSessions = 0
         var timesSkipped = 0
         var timesSwappedOut = 0
         var replacements: [String: Int] = [:]
 
-        init(name: String) { self.name = name }
-
-        /// Sessions arrive oldest first.
-        mutating func observe(_ set: SetLog, at date: Date) {
-            dates.append(date)
-            e1RMs.append(set.estimated1RM)
-            if firstBest == nil { firstBest = set }
-            recentBest = set
+        init(planned: PlannedExercise, dayNumber: Int) {
+            exerciseId = planned.exerciseId
+            self.dayNumber = dayNumber
+            repsMin = planned.repsMin
+            repsMax = planned.repsMax
         }
+    }
 
-        var hasSignal: Bool { sessions > 0 || timesSkipped > 0 || timesSwappedOut > 0 }
+    /// Best (by e1RM) of a run of sessions' best sets — never a single
+    /// session, whose ~10% noise would read as progress or regression.
+    private static func best(of sets: ArraySlice<SetLog>, unitSystem: UnitSystem) -> TrainingSummary.BestSet? {
+        sets.max { $0.estimated1RM < $1.estimated1RM }.map { bestSet($0, unitSystem: unitSystem) }
     }
 
     private static func slotsById(_ day: WorkoutTemplate) -> [String: PlannedExercise] {
