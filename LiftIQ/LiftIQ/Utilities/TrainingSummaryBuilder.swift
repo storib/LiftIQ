@@ -152,7 +152,7 @@ enum TrainingSummaryBuilder {
 
         let days = (activePlan?.workouts ?? [])
             .filter { (1...14).contains($0.dayNumber) }
-            .compactMap { day in
+            .compactMap { day -> TrainingSummary.DayPerformance? in
                 guard let minutes = durations[day.id], !minutes.isEmpty else { return nil }
                 let average = Double(minutes.reduce(0, +)) / Double(minutes.count)
                 return TrainingSummary.DayPerformance(
@@ -248,7 +248,7 @@ enum TrainingSummaryBuilder {
             .filter { $0.id != currentPlanId }
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(maxPreviousPrograms)
-            .map { plan in
+            .map { plan -> TrainingSummary.ProgramHistoryEntry in
                 var seen = Set<String>()
                 let ids = plan.workouts
                     .flatMap { $0.exerciseGroups.flatMap(\.exercises).map(\.exerciseId) }
