@@ -19,52 +19,23 @@ struct BlockReviewCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "flag.checkered.circle.fill")
-                    .font(.title2)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.liftPR)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Block \(review.blockNumber) complete")
-                        .font(.hexDisplay(22, relativeTo: .headline))
-                        .textCase(.uppercase)
-                    Text(summaryLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-
-            Text("Keep going with the same program, tweak it with AI, or start something new. If it's working, there's no need to change it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button("Keep going", action: onKeepGoing)
-                .buttonStyle(.liftTinted)
-
-            HStack(spacing: 12) {
-                Button {
+        CoachBlock(
+            headline: "Block \(review.blockNumber): done.",
+            message: "**\(summaryLine)**. If it's working, keep it. Or tweak it, or start something new. Your call."
+        ) {
+            QuietActionRow {
+                Button("Keep going", action: onKeepGoing)
+                    .buttonStyle(QuietActionButtonStyle(color: .liftAccent))
+                Button("Tweak it") {
                     onAction?("tweak-open")
                     showingModify = true
-                } label: {
-                    Label("Tweak with AI", systemImage: "wand.and.stars")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                NavigationLink {
+                NavigationLink("New program") {
                     TemplateBrowserView()
                         .onAppear { onAction?("new") }
-                } label: {
-                    Label("New program", systemImage: "plus.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
         }
-        .liftCard()
-        .padding(.horizontal)
         .sheet(isPresented: $showingModify) {
             AIModifySheet(
                 plan: plan,
@@ -85,6 +56,6 @@ struct BlockReviewCard: View {
         if review.prCount > 0 {
             parts.append(review.prCount == 1 ? "1 PR" : "\(review.prCount) PRs")
         }
-        return parts.joined(separator: " \u{2022} ")
+        return parts.joined(separator: " · ")
     }
 }

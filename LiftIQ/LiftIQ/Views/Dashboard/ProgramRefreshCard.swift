@@ -17,57 +17,28 @@ struct ProgramRefreshCard: View {
 
     private var suggestedInstruction: String {
         "I've been running this program for \(refresh.weeksOnProgram) weeks and want a change. "
-            + "Keep the structure and the days per week, but swap in some new exercises "
-            + "and vary the rep ranges so it feels fresh."
+            + "Keep the structure, the days per week and the main lifts that are still progressing, "
+            + "and rotate in some new accessory exercises so it feels fresh."
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                    .font(.title2)
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(refresh.weeksOnProgram) weeks on this program")
-                        .font(.hexDisplay(22, relativeTo: .headline))
-                        .textCase(.uppercase)
-                    Text(summaryLine)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-
-            Text(bodyCopy)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button("Keep going", action: onKeepGoing)
-                .buttonStyle(.liftTinted)
-
-            HStack(spacing: 12) {
-                Button {
+        CoachBlock(
+            headline: "\(refresh.weeksOnProgram) weeks on this program.",
+            message: "**\(summaryLine)**. " + bodyCopy
+        ) {
+            QuietActionRow {
+                Button("Keep going", action: onKeepGoing)
+                    .buttonStyle(QuietActionButtonStyle(color: .liftAccent))
+                Button("Switch it up") {
                     onAction?("tweak-open")
                     showingModify = true
-                } label: {
-                    Label("Switch it up with AI", systemImage: "wand.and.stars")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                NavigationLink {
+                NavigationLink("New program") {
                     TemplateBrowserView()
                         .onAppear { onAction?("new") }
-                } label: {
-                    Label("New program", systemImage: "plus.circle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
         }
-        .liftCard()
-        .padding(.horizontal)
         .sheet(isPresented: $showingModify) {
             AIModifySheet(
                 plan: plan,
@@ -88,17 +59,13 @@ struct ProgramRefreshCard: View {
                          ? "1 lift holding steady"
                          : "\(refresh.holdingLifts) lifts holding steady")
         }
-        return parts.joined(separator: " \u{2022} ")
+        return parts.joined(separator: " · ")
     }
 
     private var bodyCopy: String {
         if refresh.holdingLifts > 0 {
-            return "You asked to be checked in with every \(refresh.cadenceWeeks) weeks. "
-                + "A few lifts have been sitting at the same top weight, which is often a good moment "
-                + "for new exercises — but if the program still feels right, keep going."
+            return "A few lifts have sat at the same weight. New accessories can shake that loose, but if it still feels right, keep going."
         }
-        return "You asked to be checked in with every \(refresh.cadenceWeeks) weeks. "
-            + "New exercises can be a good change of pace, but a program that's still working is "
-            + "worth keeping — it's your call."
+        return "You asked for a nudge every \(refresh.cadenceWeeks) weeks. A program that's still working is worth keeping. Your call."
     }
 }
