@@ -91,7 +91,9 @@ final class WorkoutExecutionViewModel: Identifiable {
             suggestedSetInputs: suggestedSetInputs,
             unitSystem: unitSystem,
             restEndDate: restTimer.isActive ? restTimer.endDate : nil,
-            restTotalSeconds: restTimer.isActive ? restTimer.totalSeconds : nil
+            restTotalSeconds: restTimer.isActive ? restTimer.totalSeconds : nil,
+            pinnedLogId: activeExerciseLogId,
+            preferredSetId: preferredSetId
         )
         if liveActivityStarted {
             liveActivity.update(state)
@@ -1180,6 +1182,10 @@ final class WorkoutExecutionViewModel: Identifiable {
                 progressionSuggestions[key] = suggestion
             }
         } catch {}
+        // The ghost numbers behind empty fields are keyed by set id, which a
+        // swap keeps: rebuild them from the new lift's own history (or none),
+        // or the old lift's weight shows — and ✓ on empty fields logs it.
+        computeSuggestedInputs()
 
         // Persist
         do {
@@ -2114,6 +2120,8 @@ final class WorkoutExecutionViewModel: Identifiable {
               session.exerciseLogs.indices.contains(first) else { return }
         activeExerciseLogId = session.exerciseLogs[first].id
         preferredSetId = nil
+        // The banner follows the exercise on screen, not plan order.
+        syncLiveActivity()
     }
 
     /// Picks an open set in the active exercise as the one to log next.
@@ -2124,6 +2132,7 @@ final class WorkoutExecutionViewModel: Identifiable {
         guard !completedSetIds.contains(set.id) else { return }
         activeExerciseLogId = session.exerciseLogs[exerciseLogIndex].id
         preferredSetId = set.id
+        syncLiveActivity()
     }
 
     /// After a set lands: when it finished the block that was on screen,

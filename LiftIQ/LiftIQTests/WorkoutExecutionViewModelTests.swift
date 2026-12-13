@@ -2340,6 +2340,46 @@ final class WorkoutExecutionViewModelTests: XCTestCase {
         XCTAssertLessThan(live.latestState?.totalSets ?? before, before)
     }
 
+    func testLiveActivityFollowsTheExerciseOnScreenNotPlanOrder() async {
+        let live = FakeLiveActivityController()
+        let template = makeTemplate(groups: [
+            ExerciseGroup(id: "g1", groupType: .straight, exercises: [makePlanned(id: "p1", exerciseId: "bench-press")], restBetweenRoundsSeconds: nil),
+            ExerciseGroup(id: "g2", groupType: .straight, exercises: [makePlanned(id: "p2", exerciseId: "row")], restBetweenRoundsSeconds: nil),
+        ])
+        let vm = WorkoutExecutionViewModel(
+            template: template, userId: "u1", planId: nil,
+            workoutService: FakeWorkoutService(), exerciseService: FakeExerciseService(),
+            progressService: FakeProgressService(), progressionService: ProgressionService(),
+            liveActivity: live
+        )
+        defer { vm.stopTimers() }
+        await vm.start(userUnitSystem: .metric)
+        let benchName = vm.session.exerciseLogs[0].exerciseName
+        let rowName = vm.session.exerciseLogs[1].exerciseName
+        XCTAssertEqual(live.latestState?.exerciseName, benchName)
+
+        // The bench is taken: the lifter opens the row. The banner follows at once.
+        guard let rowBlock = vm.exerciseBlocks.firstIndex(where: { $0.logIndices.contains(1) }) else {
+            return XCTFail("row has a block")
+        }
+        vm.activateBlock(at: rowBlock)
+        XCTAssertEqual(live.latestState?.exerciseName, rowName)
+
+        // Logging the row keeps the banner on the row, not back to the bench.
+        let rowSets = vm.session.exerciseLogs[1].sets
+        let first = rowSets.firstIndex { $0.setType == .working } ?? 0
+        seedInput(vm, exercise: 1, set: first, weight: "50", reps: "10")
+        await vm.completeSet(exerciseLogIndex: 1, setIndex: first)
+        XCTAssertEqual(live.latestState?.exerciseName, rowName)
+
+        // Once every row set is in, the banner moves to the skipped bench.
+        for index in rowSets.indices where index != first {
+            seedInput(vm, exercise: 1, set: index, weight: "50", reps: "10")
+            await vm.completeSet(exerciseLogIndex: 1, setIndex: index)
+        }
+        XCTAssertEqual(live.latestState?.exerciseName, benchName)
+    }
+
     // MARK: - Memory
 
     func testSetNoteAndAvoidPersistThroughMemoryService() async {

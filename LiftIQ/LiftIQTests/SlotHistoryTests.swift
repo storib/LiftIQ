@@ -336,4 +336,61 @@ final class SlotHistoryTests: XCTestCase {
         XCTAssertEqual(vm.suggestion(forLogAt: 0), topBefore)
         XCTAssertEqual(vm.previousLog(forLogAt: 0)?.id, topPreviousBefore)
     }
+
+    private func exercise(_ id: String, _ name: String) -> Exercise {
+        Exercise(
+            id: id, name: name, primaryMuscleGroup: .chest, secondaryMuscleGroups: [],
+            equipment: [.dumbbell], movementPattern: .horizontalPush, difficulty: .beginner,
+            youtubeVideoId: "", instructions: "", tips: [], alternatives: [], isCompound: true, tags: []
+        )
+    }
+
+    /// The faded numbers behind empty fields are keyed by set id, which a
+    /// swap keeps. They must come from the swapped-in lift, not the old one.
+    func testSwapRebuildsGhostNumbersFromTheNewLiftsHistory() async throws {
+        let dbSession = comboSession(id: "combo-0", daysAgo: 10) { id, at in
+            [
+                slotLog(sessionId: id, order: 1, exerciseId: "bench", slotId: topSlot.id, weight: 97.5, reps: [5, 5, 5], at: at),
+                slotLog(sessionId: id, order: 2, exerciseId: "db-bench", slotId: backOffSlot.id, weight: 30, reps: [12, 12, 12], at: at),
+            ]
+        }
+        let workout = FakeWorkoutService()
+        workout.recentSessions = [lastComboSession, dbSession]
+        let vm = makeComboVM(workout)
+        defer { vm.stopTimers() }
+        await vm.start(userUnitSystem: .metric)
+
+        let working = try XCTUnwrap(vm.session.exerciseLogs[1].sets.firstIndex { $0.setType == .working })
+        let before = try XCTUnwrap(Double(vm.ghostInput(exerciseLogIndex: 1, setIndex: working).weight))
+        XCTAssertGreaterThanOrEqual(before, 70, "barbell back-off ghost before the swap")
+
+        vm.swapTargetExerciseLogIndex = 1
+        await vm.swapExercise(newExercise: exercise("db-bench", "Dumbbell Bench"))
+
+        let after = try XCTUnwrap(Double(vm.ghostInput(exerciseLogIndex: 1, setIndex: working).weight))
+        XCTAssertLessThan(after, 40, "dumbbell bench's own 30 kg history, not the barbell's 70 kg")
+    }
+
+    func testSwapToALiftWithNoHistoryStartsWithEmptyWeights() async throws {
+        let workout = FakeWorkoutService()
+        workout.recentSessions = [lastComboSession]
+        let vm = makeComboVM(workout)
+        defer { vm.stopTimers() }
+        await vm.start(userUnitSystem: .metric)
+
+        vm.swapTargetExerciseLogIndex = 1
+        await vm.swapExercise(newExercise: exercise("cable-fly", "Cable Fly"))
+
+        for setIndex in vm.session.exerciseLogs[1].sets.indices {
+            XCTAssertEqual(vm.ghostInput(exerciseLogIndex: 1, setIndex: setIndex).weight, "",
+                           "no history: no weight carried over from the barbell bench")
+        }
+        let working = try XCTUnwrap(vm.session.exerciseLogs[1].sets.firstIndex { $0.setType == .working })
+        XCTAssertEqual(vm.ghostInput(exerciseLogIndex: 1, setIndex: working).reps, "10", "the slot's rep floor")
+
+        // ✓ on empty fields can't log the old lift's weight.
+        await vm.completeSet(exerciseLogIndex: 1, setIndex: working)
+        XCTAssertEqual(vm.session.exerciseLogs[1].sets[working].weightKg, 0)
+        XCTAssertNil(vm.session.exerciseLogs[1].sets[working].completedAt)
+    }
 }
