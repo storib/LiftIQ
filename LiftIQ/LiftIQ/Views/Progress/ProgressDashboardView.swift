@@ -6,6 +6,7 @@ struct ProgressDashboardView: View {
     @State private var isLoading = false
     @State private var hasLoaded = false
     @State private var errorMessage: String?
+    @State private var sessionPendingDeletion: WorkoutSession?
 
     // Chart state
     @State private var selectedExerciseId: String?
@@ -19,6 +20,12 @@ struct ProgressDashboardView: View {
 
     private var weightUnit: String {
         UnitConversionService.weightLabel(for: unitSystem)
+    }
+
+    /// Workouts and volume for the current Monday-start week, from the same
+    /// recent-sessions list (and the same rule) the Dashboard used.
+    private var weeklyStats: WeeklyStats {
+        WeeklyStats.compute(sessions: dependencies.workoutService.recentSessions)
     }
 
     /// Exercises the user can chart, derived from the exercises present in
@@ -49,115 +56,213 @@ struct ProgressDashboardView: View {
                 content
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.liftBackground)
         .navigationTitle("Progress")
         .task {
             await load()
         }
+        .confirmationDialog(
+            "Delete this workout?",
+            isPresented: Binding(
+                get: { sessionPendingDeletion != nil },
+                set: { if !$0 { sessionPendingDeletion = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Delete Workout", role: .destructive) {
+                if let session = sessionPendingDeletion {
+                    Task {
+                        try? await dependencies.workoutService.deleteSession(session)
+                        await load()
+                    }
+                }
+                sessionPendingDeletion = nil
+            }
+        } message: {
+            Text("This removes the workout and any records it set. This can't be undone.")
+        }
     }
 
+    /// Sections sit directly on the background, 32 pt apart with a hairline
+    /// between them; no nested cards.
     private var content: some View {
         ScrollView {
-            VStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: LiftLayout.sectionGap) {
+                thisWeekSection
+
                 if let overview, overview.weeklyStrengthIndex.count >= 2 {
+                    Hairline()
                     overviewSection(overview)
-                        .padding(.horizontal)
                 }
 
-                // PRs section
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Recent PRs")
-                        .font(.headline)
+                Hairline()
+                chartsSection
 
-                    if dependencies.progressService.recentPRs.isEmpty {
-                        Text("No personal records yet. Start lifting!")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 20)
-                    } else {
-                        ForEach(dependencies.progressService.recentPRs.prefix(5)) { pr in
-                            HStack {
-                                Image(systemName: "trophy.fill")
-                                    .foregroundStyle(Color.liftPR)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(pr.exerciseName)
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(prDescription(pr))
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text(pr.achievedAt.shortDate)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding()
-                            .background(Color(.secondarySystemGroupedBackground))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                Hairline()
+                recentPRsSection
+
+                if !dependencies.workoutService.recentSessions.isEmpty {
+                    Hairline()
+                    historySection
+                }
+            }
+            .padding(.horizontal, LiftLayout.screenMargin)
+            .padding(.vertical, LiftLayout.space24)
+        }
+        .background(Color.liftBackground)
+        .refreshable {
+            await load()
+        }
+    }
+
+    // MARK: - This week
+
+    private var thisWeekSection: some View {
+        let stats = weeklyStats
+        let volume = UnitConversionService.convertWeight(stats.volumeKg, to: unitSystem)
+        return VStack(alignment: .leading, spacing: LiftLayout.space12) {
+            SectionLabel("This week")
+            HStack(alignment: .top, spacing: LiftLayout.space24) {
+                statTile(
+                    label: nil,
+                    value: "\(stats.sessionCount)",
+                    detail: stats.sessionCount == 1 ? "workout" : "workouts"
+                )
+                statTile(
+                    label: nil,
+                    value: Int(volume).formatted(),
+                    detail: "\(weightUnit) lifted"
+                )
+            }
+        }
+    }
+
+    // MARK: - Recent PRs
+
+    private var recentPRsSection: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel("Recent PRs")
+
+            let prs = Array(dependencies.progressService.recentPRs.prefix(5))
+            if prs.isEmpty {
+                Text("No personal records yet. Start lifting!")
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftTextMuted)
+                    .padding(.vertical, LiftLayout.space12)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(prs.enumerated()), id: \.element.id) { index, pr in
+                        HexListRow(
+                            title: pr.exerciseName,
+                            detail: prDescription(pr),
+                            showsHairline: index < prs.count - 1
+                        ) {
+                            Text(pr.achievedAt.shortDate)
+                                .hexStyle(.secondary)
+                                .foregroundStyle(Color.liftTextMuted)
                         }
                     }
                 }
-                .padding(.horizontal)
-
-                chartsSection
-                    .padding(.horizontal)
             }
-            .padding(.vertical)
         }
-        .refreshable {
-            await load()
+    }
+
+    // MARK: - History
+
+    private var historySection: some View {
+        let sessions = Array(dependencies.workoutService.recentSessions.prefix(5))
+        return VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel("History")
+                Spacer()
+                NavigationLink {
+                    WorkoutHistoryView()
+                } label: {
+                    Text("See all")
+                        .hexStyle(.body)
+                        .foregroundStyle(Color.accentColor)
+                        .frame(minHeight: LiftLayout.minTouchTarget)
+                }
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(sessions.enumerated()), id: \.element.id) { index, session in
+                    NavigationLink {
+                        SessionDetailView(session: session)
+                    } label: {
+                        VStack(spacing: 0) {
+                            SessionRowContent(session: session, unitSystem: unitSystem)
+                                .foregroundStyle(Color.liftText)
+                                .padding(.vertical, LiftLayout.space12)
+                                .frame(minHeight: LiftLayout.minTouchTarget)
+                            if index < sessions.count - 1 {
+                                Hairline()
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Delete Workout", role: .destructive) {
+                            sessionPendingDeletion = session
+                        }
+                    }
+                }
+            }
         }
     }
 
     // MARK: - Overview (all exercises)
 
     private func overviewSection(_ overview: ProgressOverview) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Overview")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: LiftLayout.space24) {
+            VStack(alignment: .leading, spacing: LiftLayout.space12) {
+                SectionLabel("Overview")
 
-            HStack(spacing: 12) {
-                statTile(
-                    label: "Strength",
-                    value: overview.strengthChangePercent.map { "\($0 >= 0 ? "+" : "")\($0.formatted(decimals: 1))%" } ?? "—",
-                    detail: baselineDetail(overview)
-                )
-                statTile(
-                    label: "Days / week",
-                    value: recentTrainingDaysPerWeek(overview).formatted(decimals: 1),
-                    detail: "last 4 weeks"
-                )
-                statTile(
-                    label: "Volume",
-                    value: latestWeekVolumeLabel(overview),
-                    detail: "this week"
-                )
+                HStack(alignment: .top, spacing: LiftLayout.space24) {
+                    statTile(
+                        label: "Strength",
+                        value: overview.strengthChangePercent.map { "\($0 >= 0 ? "+" : "")\($0.formatted(decimals: 1))%" } ?? "—",
+                        detail: baselineDetail(overview),
+                        valueColor: (overview.strengthChangePercent ?? 0) > 0 ? Color.accentColor : Color.liftText
+                    )
+                    statTile(
+                        label: "Days / week",
+                        value: recentTrainingDaysPerWeek(overview).formatted(decimals: 1),
+                        detail: "last 4 weeks"
+                    )
+                }
             }
 
-            strengthIndexCard(overview)
-            totalVolumeCard(overview)
+            strengthIndexChart(overview)
+            totalVolumeChart(overview)
         }
     }
 
-    private func statTile(label: String, value: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+    private func statTile(
+        label: String?,
+        value: String,
+        detail: String,
+        valueColor: Color = Color.liftText
+    ) -> some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space4) {
+            if let label {
+                Text(label)
+                    .hexStyle(.label)
+                    .foregroundStyle(Color.liftTextMuted)
+            }
             Text(value)
-                .font(.title3.bold())
-                .monospacedDigit()
+                .hexStyle(.displayM)
+                .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(detail)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .hexStyle(.secondary)
+                .foregroundStyle(Color.liftTextMuted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
     }
 
     /// Names the comparison point concretely ("since Jul") — the baseline is
@@ -172,12 +277,6 @@ struct ProgressDashboardView: View {
         let recent = overview.weeklyTrainingDays.suffix(4)
         guard !recent.isEmpty else { return 0 }
         return recent.reduce(0) { $0 + $1.value } / Double(recent.count)
-    }
-
-    private func latestWeekVolumeLabel(_ overview: ProgressOverview) -> String {
-        guard let latest = overview.weeklyVolume.last else { return "—" }
-        let display = UnitConversionService.convertWeight(latest.value, to: unitSystem)
-        return "\(Int(display).formatted()) \(weightUnit)"
     }
 
     private func overviewTrendCaption(_ overview: ProgressOverview) -> String {
@@ -197,14 +296,10 @@ struct ProgressDashboardView: View {
         }
     }
 
-    private func strengthIndexCard(_ overview: ProgressOverview) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Overall Strength")
-                .font(.subheadline.weight(.semibold))
-            Text(overviewTrendCaption(overview))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private func strengthIndexChart(_ overview: ProgressOverview) -> some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            chartTitle("Overall strength")
+            chartCaption(overviewTrendCaption(overview))
 
             Chart(overview.weeklyStrengthIndex) { point in
                 LineMark(
@@ -223,23 +318,18 @@ struct ProgressDashboardView: View {
                 .symbolSize(50)
 
                 RuleMark(y: .value("Baseline", 0))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.liftTextMuted.opacity(0.6))
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
             }
-            .chartYAxisLabel("% vs. start")
+            .modifier(HexChartAxes(yLabel: "% vs. start"))
             .frame(height: 180)
             .accessibilityLabel("Overall strength change across all exercises, percent versus your starting point")
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func totalVolumeCard(_ overview: ProgressOverview) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Total Weekly Volume")
-                .font(.subheadline.weight(.semibold))
+    private func totalVolumeChart(_ overview: ProgressOverview) -> some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            chartTitle("Total weekly volume")
 
             Chart(overview.weeklyVolume) { point in
                 BarMark(
@@ -249,23 +339,31 @@ struct ProgressDashboardView: View {
                 .foregroundStyle(Color.accentColor)
                 .cornerRadius(4)
             }
-            .chartYAxisLabel(weightUnit)
+            .modifier(HexChartAxes(yLabel: weightUnit))
             .frame(height: 160)
             .accessibilityLabel("Total weekly training volume across all exercises")
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func chartTitle(_ text: String) -> some View {
+        Text(text)
+            .hexStyle(.bodyL)
+            .foregroundStyle(Color.liftText)
+    }
+
+    private func chartCaption(_ text: String) -> some View {
+        Text(text)
+            .hexStyle(.secondary)
+            .foregroundStyle(Color.liftTextMuted)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Charts
 
     private var chartsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("By Exercise")
-                    .font(.headline)
+        VStack(alignment: .leading, spacing: LiftLayout.space24) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionLabel("By exercise")
 
                 Spacer()
 
@@ -277,8 +375,8 @@ struct ProgressDashboardView: View {
             if exerciseOptions.isEmpty {
                 chartEmptyState("Complete more workouts to see trends")
             } else {
-                estimated1RMCard
-                weeklyVolumeCard
+                estimated1RMChart
+                weeklyVolumeChart
             }
         }
         .task(id: selectedExerciseId ?? exerciseOptions.first?.id) {
@@ -297,14 +395,15 @@ struct ProgressDashboardView: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: LiftLayout.space4) {
                 Text(selectedExerciseName)
-                    .font(.subheadline.weight(.medium))
+                    .hexStyle(.body)
                     .lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2)
             }
             .foregroundStyle(Color.accentColor)
+            .frame(minHeight: LiftLayout.minTouchTarget)
         }
         .accessibilityLabel("Select exercise for charts")
     }
@@ -366,16 +465,12 @@ struct ProgressDashboardView: View {
         }
     }
 
-    private var estimated1RMCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Estimated 1RM \u{2022} \(selectedExerciseName)")
-                .font(.subheadline.weight(.semibold))
+    private var estimated1RMChart: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            chartTitle("Estimated 1RM \u{2022} \(selectedExerciseName)")
 
             if let trend = strengthTrend, let caption = trendCaption(trend) {
-                Text(caption)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                chartCaption(caption)
             }
 
             if chronologicalRecords.count < 2 {
@@ -397,23 +492,18 @@ struct ProgressDashboardView: View {
                     .foregroundStyle(Color.accentColor)
                     .symbolSize(50)
                 }
-                .chartYAxisLabel(weightUnit)
+                .modifier(HexChartAxes(yLabel: weightUnit))
                 .chartYScale(domain: .automatic(includesZero: false))
                 .frame(height: 200)
                 .opacity(isLoadingRecords ? 0.5 : 1)
                 .accessibilityLabel("Estimated one rep max over time for \(selectedExerciseName)")
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private var weeklyVolumeCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Weekly Volume \u{2022} \(selectedExerciseName)")
-                .font(.subheadline.weight(.semibold))
+    private var weeklyVolumeChart: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            chartTitle("Weekly volume \u{2022} \(selectedExerciseName)")
 
             if weeklyVolumes.count < 2 {
                 chartEmptyState("Complete more workouts to see trends")
@@ -426,24 +516,20 @@ struct ProgressDashboardView: View {
                     .foregroundStyle(Color.accentColor)
                     .cornerRadius(4)
                 }
-                .chartYAxisLabel(weightUnit)
+                .modifier(HexChartAxes(yLabel: weightUnit))
                 .frame(height: 200)
                 .opacity(isLoadingRecords ? 0.5 : 1)
                 .accessibilityLabel("Weekly training volume for \(selectedExerciseName)")
             }
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     private func chartEmptyState(_ message: String) -> some View {
         Text(message)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .hexStyle(.body)
+            .foregroundStyle(Color.liftTextMuted)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 32)
+            .padding(.vertical, LiftLayout.space32)
     }
 
     // MARK: - Data Loading
@@ -470,6 +556,10 @@ struct ProgressDashboardView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+        // This week and History read the shared recent-sessions list. Like
+        // the overview it is supplementary: a failed load keeps whatever the
+        // service already holds instead of replacing the screen.
+        try? await dependencies.workoutService.loadRecentSessions(userId: userId)
         // Overview is supplementary: a failed load never replaces the screen —
         // first load leaves the section hidden, a failed refresh keeps the
         // last successful overview. Session dates (not just weighted records)
@@ -496,5 +586,32 @@ struct ProgressDashboardView: View {
             exerciseId: exerciseId
         )) ?? []
         isLoadingRecords = false
+    }
+}
+
+/// Hexbar chart axes: `liftLine` grid and ticks, `liftTextMuted` labels.
+private struct HexChartAxes: ViewModifier {
+    let yLabel: String
+
+    func body(content: Content) -> some View {
+        content
+            .chartXAxis {
+                AxisMarks { _ in
+                    AxisGridLine().foregroundStyle(Color.liftLine)
+                    AxisTick().foregroundStyle(Color.liftLine)
+                    AxisValueLabel().foregroundStyle(Color.liftTextMuted)
+                }
+            }
+            .chartYAxis {
+                AxisMarks { _ in
+                    AxisGridLine().foregroundStyle(Color.liftLine)
+                    AxisTick().foregroundStyle(Color.liftLine)
+                    AxisValueLabel().foregroundStyle(Color.liftTextMuted)
+                }
+            }
+            .chartYAxisLabel {
+                Text(yLabel)
+                    .foregroundStyle(Color.liftTextMuted)
+            }
     }
 }
