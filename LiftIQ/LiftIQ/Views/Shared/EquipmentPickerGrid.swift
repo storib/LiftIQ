@@ -51,11 +51,11 @@ struct EquipmentPickerGrid: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
-            .background(isActive ? Color.accentColor.opacity(0.15) : Color(.secondarySystemBackground))
+            .background(isActive ? Color.liftAccent.opacity(0.15) : Color(.secondarySystemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
-                    .stroke(isActive ? Color.accentColor : Color.clear, lineWidth: 2)
+                    .stroke(isActive ? Color.liftAccent : Color.clear, lineWidth: 2)
             )
         }
         .buttonStyle(.plain)
@@ -81,11 +81,11 @@ struct EquipmentPickerGrid: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 80)
                     .padding(.vertical, 8)
-                    .background(isSelected ? Color.accentColor.opacity(0.15) : Color(.secondarySystemBackground))
+                    .background(isSelected ? Color.liftAccent.opacity(0.15) : Color(.secondarySystemBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                            .stroke(isSelected ? Color.liftAccent : Color.clear, lineWidth: 2)
                     )
                 }
                 .buttonStyle(.plain)

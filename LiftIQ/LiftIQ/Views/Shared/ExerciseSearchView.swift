@@ -91,8 +91,8 @@ struct FilterChip: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 // Accent is a text colour here, never a fill under white text.
-                .background(isSelected ? Color.accentColor.opacity(0.18) : Color.liftSurfaceRaised)
-                .foregroundStyle(isSelected ? Color.accentColor : Color.liftText)
+                .background(isSelected ? Color.liftAccent.opacity(0.18) : Color.liftSurfaceRaised)
+                .foregroundStyle(isSelected ? Color.liftAccent : Color.liftText)
                 .clipShape(Capsule())
         }
     }

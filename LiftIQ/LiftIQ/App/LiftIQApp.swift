@@ -20,6 +20,7 @@ struct LiftIQApp: App {
 
     var body: some Scene {
         WindowGroup {
+            Group {
             #if DEBUG
             if DesignPreview.isActive {
                 MainTabView()
@@ -36,6 +37,10 @@ struct LiftIQApp: App {
             ContentView()
                 .environment(dependencies)
             #endif
+            }
+            // Color.liftAccent resolved to system blue on the iOS 26.3
+            // simulator despite the AccentColor asset; tint explicitly.
+            .tint(Color.liftAccent)
         }
     }
 

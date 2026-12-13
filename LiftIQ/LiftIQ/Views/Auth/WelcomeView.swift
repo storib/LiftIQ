@@ -85,7 +85,7 @@ struct TutorialCarousel: View {
             HStack(spacing: 8) {
                 ForEach(slides.indices, id: \.self) { index in
                     Capsule()
-                        .fill(index == currentPage ? Color.accentColor : Color.gray.opacity(0.3))
+                        .fill(index == currentPage ? Color.liftAccent : Color.gray.opacity(0.3))
                         .frame(width: index == currentPage ? 20 : 8, height: 8)
                         .animation(.easeInOut(duration: 0.2), value: currentPage)
                 }
@@ -109,9 +109,9 @@ struct TutorialSlideView: View {
         VStack(spacing: 16) {
             Image(systemName: slide.icon)
                 .font(.system(size: 44))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .frame(width: 96, height: 96)
-                .background(Color.accentColor.opacity(0.1))
+                .background(Color.liftAccent.opacity(0.1))
                 .clipShape(Circle())
 
             VStack(spacing: 8) {

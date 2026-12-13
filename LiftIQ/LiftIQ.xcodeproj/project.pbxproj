@@ -142,6 +142,7 @@
 		B9AAB218BEA1FDA6F3087D5B /* EditEquipmentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EA8DDB6CD76918493EDDDE8 /* EditEquipmentView.swift */; };
 		BB6F5AA2836A3FD124C5EF2E /* WorkoutHistoryViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 697E25D5F4131398D3C99263 /* WorkoutHistoryViewModel.swift */; };
 		BBE5F3507F9AA8EE6F4CE487 /* Color+Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D078599944DDC696093B9573 /* Color+Theme.swift */; };
+		A7E3C1F0B2D4E6F8091A2B3C /* Font+Hexbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8F4D2A1C3E5F7091A2B3C4D /* Font+Hexbar.swift */; };
 		BCD361EAF2C295EDB92AA638 /* ExerciseCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E145D1677211A848612D894 /* ExerciseCardView.swift */; };
 		C021820C59DF30D62A92A111 /* CoachSuggestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B50CFA8FF7862D2432D3CA7 /* CoachSuggestionCard.swift */; };
 		C18CDEF678680988DFABC0AA /* AppDependencies.swift in Sources */ = {isa = PBXBuildFile; fileRef = C56EB68DCC438AE16F7A3EE8 /* AppDependencies.swift */; };
@@ -379,6 +380,7 @@
 		C9DB8C1F80E548101237059D /* SoundEffects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundEffects.swift; sourceTree = "<group>"; };
 		CEE39571A32D49FB3AB1693E /* AuthErrorMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthErrorMapper.swift; sourceTree = "<group>"; };
 		D078599944DDC696093B9573 /* Color+Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Color+Theme.swift"; sourceTree = "<group>"; };
+		B8F4D2A1C3E5F7091A2B3C4D /* Font+Hexbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Font+Hexbar.swift"; sourceTree = "<group>"; };
 		D69C818DD299F972B877B29E /* User.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = User.swift; sourceTree = "<group>"; };
 		DB024AB47D9CF72FF23FB072 /* Haptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Haptics.swift; sourceTree = "<group>"; };
 		DCB5AA05D2D3063C0B48073E /* WorkoutActivityStateBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityStateBuilder.swift; sourceTree = "<group>"; };
@@ -588,6 +590,7 @@
 			isa = PBXGroup;
 			children = (
 				D078599944DDC696093B9573 /* Color+Theme.swift */,
+				B8F4D2A1C3E5F7091A2B3C4D /* Font+Hexbar.swift */,
 				B990E75935B6488FB4B6B6A0 /* Date+Extensions.swift */,
 				304780F3675E3BC6A553B215 /* Double+Extensions.swift */,
 				FBE33A986D22E8BD63878B1B /* View+Extensions.swift */,
@@ -1104,6 +1107,7 @@
 				A29F23968D22136492B77D18 /* CoachSuggestion.swift in Sources */,
 				C021820C59DF30D62A92A111 /* CoachSuggestionCard.swift in Sources */,
 				BBE5F3507F9AA8EE6F4CE487 /* Color+Theme.swift in Sources */,
+				A7E3C1F0B2D4E6F8091A2B3C /* Font+Hexbar.swift in Sources */,
 				541704184E4957776B4340BF /* Constants.swift in Sources */,
 				8504473E23460715A5F7EC88 /* ContentView.swift in Sources */,
 				C9268C3E784A4320A64D1F9A /* DashboardView.swift in Sources */,

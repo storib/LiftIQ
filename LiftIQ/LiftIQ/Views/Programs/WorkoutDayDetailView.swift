@@ -46,7 +46,7 @@ struct WorkoutDayDetailView: View {
                 Section {
                     Label("AI-modified for this session only — your saved plan is unchanged.", systemImage: "wand.and.stars")
                         .font(.caption)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                 }
             }
 
@@ -55,7 +55,7 @@ struct WorkoutDayDetailView: View {
                     if group.groupType != .straight {
                         Label(group.groupType.displayName, systemImage: "arrow.triangle.2.circlepath")
                             .font(.caption)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
 
                     ForEach(group.exercises) { planned in
@@ -90,7 +90,7 @@ struct WorkoutDayDetailView: View {
                                         HStack(spacing: 6) {
                                             if let exercise {
                                                 Text(exercise.primaryMuscleGroup.displayName)
-                                                    .workoutChip(tint: Color.accentColor)
+                                                    .workoutChip(tint: Color.liftAccent)
                                                 Text(exercise.movementPattern.displayName)
                                                     .workoutChip(tint: .teal)
                                             }
@@ -109,7 +109,7 @@ struct WorkoutDayDetailView: View {
                                 } label: {
                                     Image(systemName: exercise.youtubeVideoId.isEmpty ? "info.circle" : "play.circle.fill")
                                         .font(.title3)
-                                        .foregroundStyle(Color.accentColor)
+                                        .foregroundStyle(Color.liftAccent)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Show exercise guidance")

@@ -43,7 +43,7 @@ extension Color {
 
     // MARK: Accent and roles
 
-    static let liftPrimary = Color.accentColor
+    static let liftPrimary = liftAccent
     /// Accent as a literal, for places that can't read the asset (the
     /// widget extension, UIKit appearance). Same value as `AccentColor`.
     static let liftAccent = hex(0xF27D45)
@@ -194,8 +194,8 @@ struct LiftTintedButtonStyle: ButtonStyle {
         configuration.label
             .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(Color.accentColor.opacity(0.12))
-            .foregroundStyle(Color.accentColor)
+            .background(Color.liftAccent.opacity(0.12))
+            .foregroundStyle(Color.liftAccent)
             .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
             .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.5)
     }

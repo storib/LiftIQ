@@ -130,7 +130,7 @@ struct RestTimerView: View {
                 .stroke(Color.liftLine, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(Color.liftAccent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 1), value: progress)
         }
@@ -148,7 +148,7 @@ struct RestTimerView: View {
             Text(title)
                 .font(.system(.subheadline, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(emphasized ? Color.accentColor : Color.liftText)
+                .foregroundStyle(emphasized ? Color.liftAccent : Color.liftText)
                 .padding(.horizontal, LiftLayout.space16)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .overlay(Capsule().strokeBorder(Color.liftLine, lineWidth: 1))

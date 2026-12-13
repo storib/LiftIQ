@@ -28,7 +28,7 @@ struct ProfileView: View {
                     HStack(spacing: 16) {
                         Image(systemName: "person.circle.fill")
                             .font(.system(size: 48))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(user.displayName)
                                 .font(.title3.bold())

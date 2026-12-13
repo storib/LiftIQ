@@ -130,7 +130,7 @@ struct ExerciseCardView: View {
                 if let change = viewModel.todayChangeLabel(forLogIndex: exerciseLogIndex) {
                     Label(change, systemImage: "arrow.up")
                         .font(.system(.footnote, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                         .lineLimit(1)
                 }
             }

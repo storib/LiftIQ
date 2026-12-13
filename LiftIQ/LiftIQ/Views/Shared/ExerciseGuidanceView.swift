@@ -96,8 +96,8 @@ struct ExerciseGuidanceView: View {
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.accentColor.opacity(0.12))
-                    .foregroundStyle(Color.accentColor)
+                    .background(Color.liftAccent.opacity(0.12))
+                    .foregroundStyle(Color.liftAccent)
                     .clipShape(Capsule())
             }
 

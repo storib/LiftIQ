@@ -181,7 +181,7 @@ struct ProgressDashboardView: View {
                 } label: {
                     Text("See all")
                         .hexStyle(.body)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                         .frame(minHeight: LiftLayout.minTouchTarget)
                 }
             }
@@ -227,7 +227,7 @@ struct ProgressDashboardView: View {
                         detail: baselineDetail(overview),
                         // Colour is a verdict: accent only when the trend fit is
                         // confident, never for a delta inside the noise.
-                        valueColor: overview.trend?.verdict == .progressing ? Color.accentColor : Color.liftText
+                        valueColor: overview.trend?.verdict == .progressing ? Color.liftAccent : Color.liftText
                     )
                     statTile(
                         label: "Days / week",
@@ -308,7 +308,7 @@ struct ProgressDashboardView: View {
                     x: .value("Week", point.weekStart, unit: .weekOfYear),
                     y: .value("Change", (point.value - 1) * 100)
                 )
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .interpolationMethod(.monotone)
 
@@ -316,7 +316,7 @@ struct ProgressDashboardView: View {
                     x: .value("Week", point.weekStart, unit: .weekOfYear),
                     y: .value("Change", (point.value - 1) * 100)
                 )
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .symbolSize(50)
 
                 RuleMark(y: .value("Baseline", 0))
@@ -338,7 +338,7 @@ struct ProgressDashboardView: View {
                     x: .value("Week", point.weekStart, unit: .weekOfYear),
                     y: .value("Volume", UnitConversionService.convertWeight(point.value, to: unitSystem))
                 )
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .cornerRadius(4)
             }
             .modifier(HexChartAxes(yLabel: weightUnit))
@@ -404,7 +404,7 @@ struct ProgressDashboardView: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2)
             }
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(Color.liftAccent)
             .frame(minHeight: LiftLayout.minTouchTarget)
         }
         .accessibilityLabel("Select exercise for charts")
@@ -483,7 +483,7 @@ struct ProgressDashboardView: View {
                         x: .value("Date", record.date),
                         y: .value("Est. 1RM", UnitConversionService.convertWeight(record.estimated1RM, to: unitSystem))
                     )
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                     .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     .interpolationMethod(.monotone)
 
@@ -491,7 +491,7 @@ struct ProgressDashboardView: View {
                         x: .value("Date", record.date),
                         y: .value("Est. 1RM", UnitConversionService.convertWeight(record.estimated1RM, to: unitSystem))
                     )
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                     .symbolSize(50)
                 }
                 .modifier(HexChartAxes(yLabel: weightUnit))
@@ -515,7 +515,7 @@ struct ProgressDashboardView: View {
                         x: .value("Week", week.weekStart, unit: .weekOfYear),
                         y: .value("Volume", week.volume)
                     )
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                     .cornerRadius(4)
                 }
                 .modifier(HexChartAxes(yLabel: weightUnit))

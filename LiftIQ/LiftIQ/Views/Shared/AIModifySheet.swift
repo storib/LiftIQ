@@ -168,7 +168,7 @@ struct AIModifySheet: View {
                     .font(.subheadline)
             } icon: {
                 Image(systemName: "wand.and.stars")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
             }
         }
 

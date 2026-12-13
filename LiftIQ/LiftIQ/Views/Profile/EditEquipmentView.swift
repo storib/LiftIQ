@@ -31,7 +31,7 @@ struct EditEquipmentView: View {
                             Spacer()
                             if setup.isDefault {
                                 Image(systemName: "star.fill")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.liftAccent)
                                     .accessibilityLabel("Default gym")
                             }
                         }
@@ -46,7 +46,7 @@ struct EditEquipmentView: View {
                             Button("Make Default") {
                                 Task { await makeDefault(setup) }
                             }
-                            .tint(Color.accentColor)
+                            .tint(Color.liftAccent)
                         }
                     }
                 }

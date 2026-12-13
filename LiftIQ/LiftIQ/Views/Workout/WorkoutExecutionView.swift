@@ -42,7 +42,7 @@ struct WorkoutExecutionView: View {
 
                             if viewModel.isLoading {
                                 ProgressView()
-                                    .tint(Color.accentColor)
+                                    .tint(Color.liftAccent)
                                     .frame(maxWidth: .infinity)
                                     .padding(.top, LiftLayout.space40)
                             } else {
@@ -331,7 +331,7 @@ struct WorkoutExecutionView: View {
                 Rectangle()
                     .fill(Color.liftLine)
                 Rectangle()
-                    .fill(Color.accentColor)
+                    .fill(Color.liftAccent)
                     .frame(width: geometry.size.width * viewModel.progressFraction)
             }
         }
@@ -424,7 +424,7 @@ struct WorkoutExecutionView: View {
             HStack(spacing: LiftLayout.space12) {
                 Image(systemName: "checkmark")
                     .font(.system(.subheadline, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                 Text(name)
                     .hexStyle(.body)
                     .foregroundStyle(Color.liftTextMuted)

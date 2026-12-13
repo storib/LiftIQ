@@ -113,7 +113,7 @@ struct WorkoutHistoryView: View {
             .accessibilityLabel("Next week")
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Color.accentColor)
+        .foregroundStyle(Color.liftAccent)
     }
 
     private var weekRangeLabel: String {
@@ -158,7 +158,7 @@ struct WorkoutHistoryView: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "calendar.badge.clock")
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(planned.name)
                                 .font(.subheadline.weight(.semibold))
@@ -171,7 +171,7 @@ struct WorkoutHistoryView: View {
                         Image(systemName: "play.circle.fill")
                             .font(.title3)
                             .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
                     .contentShape(Rectangle())
                 }
@@ -186,8 +186,8 @@ struct WorkoutHistoryView: View {
                         .font(.caption2.weight(.bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.15))
-                        .foregroundStyle(Color.accentColor)
+                        .background(Color.liftAccent.opacity(0.15))
+                        .foregroundStyle(Color.liftAccent)
                         .clipShape(Capsule())
                 }
             }

@@ -26,16 +26,16 @@ struct ExperienceLevelView: View {
                             Spacer()
                             if viewModel.experienceLevel == level {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(Color.liftAccent)
                                     .font(.title3)
                             }
                         }
                         .padding()
-                        .background(viewModel.experienceLevel == level ? Color.accentColor.opacity(0.1) : Color(.secondarySystemBackground))
+                        .background(viewModel.experienceLevel == level ? Color.liftAccent.opacity(0.1) : Color(.secondarySystemBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
-                                .stroke(viewModel.experienceLevel == level ? Color.accentColor : Color.clear, lineWidth: 2)
+                                .stroke(viewModel.experienceLevel == level ? Color.liftAccent : Color.clear, lineWidth: 2)
                         )
                     }
                     .buttonStyle(.plain)

@@ -9,7 +9,7 @@ struct OnboardingContainerView: View {
         VStack(spacing: 0) {
             // Progress bar
             ProgressView(value: viewModel.progress)
-                .tint(.accentColor)
+                .tint(Color.liftAccent)
                 .padding(.horizontal)
                 .padding(.top, 8)
 
@@ -143,11 +143,11 @@ struct OnboardingWelcomeStep: View {
                 // App icon / hero
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.12))
+                        .fill(Color.liftAccent.opacity(0.12))
                         .frame(width: 110, height: 110)
                     Image(systemName: "dumbbell.fill")
                         .font(.system(size: 48))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                 }
 
                 VStack(spacing: 8) {
@@ -205,7 +205,7 @@ private struct OnboardingFeatureRow: View {
         HStack(alignment: .top, spacing: 16) {
             Image(systemName: icon)
                 .font(.title2)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)

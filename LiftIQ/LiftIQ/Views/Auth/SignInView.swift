@@ -62,7 +62,7 @@ struct SignInView: View {
             } label: {
                 Text("Forgot Password?")
                     .font(.subheadline)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
             }
 
             Spacer()
