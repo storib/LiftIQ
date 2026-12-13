@@ -447,7 +447,7 @@ struct DashboardView: View {
                 headline = "Up \((newKg - previousTopKg).asWeight(unit: unitSystem)) on \(name)."
                 message = CoachVoice.weightUp(
                     exercise: name,
-                    earnedWith: "The top of the range at \(previousTopKg.asWeight(unit: unitSystem))",
+                    earnedWith: "the top of the range at \(previousTopKg.asWeight(unit: unitSystem))",
                     newWeight: newWeight,
                     seed: change.planned.id + newWeight
                 )
