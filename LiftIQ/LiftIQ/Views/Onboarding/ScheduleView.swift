@@ -20,7 +20,7 @@ struct ScheduleView: View {
                         Spacer()
                         Text("\(viewModel.trainingDaysPerWeek) days")
                             .font(.title3.bold())
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
 
                     HStack(spacing: 12) {
@@ -50,7 +50,7 @@ struct ScheduleView: View {
                         Spacer()
                         Text("\(viewModel.sessionDurationMinutes) min")
                             .font(.title3.bold())
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
 
                     Slider(
@@ -61,7 +61,7 @@ struct ScheduleView: View {
                         in: 20...90,
                         step: 5
                     )
-                    .tint(.accentColor)
+                    .tint(Color.liftAccent)
 
                     HStack {
                         Text("20 min")

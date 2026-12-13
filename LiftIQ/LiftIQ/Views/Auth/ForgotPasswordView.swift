@@ -48,9 +48,9 @@ struct ForgotPasswordView: View {
         VStack(spacing: 12) {
             Image(systemName: "lock.rotation")
                 .font(.system(size: 44))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .frame(width: 80, height: 80)
-                .background(Color.accentColor.opacity(0.1))
+                .background(Color.liftAccent.opacity(0.1))
                 .clipShape(Circle())
 
             Text("Reset Password")

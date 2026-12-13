@@ -73,7 +73,7 @@ struct GettingStartedView: View {
             HStack(spacing: 8) {
                 ForEach(Self.slides.indices, id: \.self) { index in
                     Capsule()
-                        .fill(index == pageIndex ? Color.accentColor : Color.secondary.opacity(0.3))
+                        .fill(index == pageIndex ? Color.liftAccent : Color.secondary.opacity(0.3))
                         .frame(width: index == pageIndex ? 20 : 8, height: 8)
                         .animation(.spring(response: 0.3), value: pageIndex)
                 }

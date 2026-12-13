@@ -155,7 +155,7 @@ struct WorkoutSummaryView: View {
                         Text(lift.weightKg.asWeight(unit: unitSystem))
                             .hexStyle(.numeralM)
                     }
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel("\(lift.exerciseName), up to \(lift.weightKg.asWeight(unit: unitSystem))")
@@ -186,7 +186,7 @@ struct WorkoutSummaryView: View {
                 ) {
                     Image(systemName: milestoneIcon(milestone))
                         .font(.title3)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                         .accessibilityHidden(true)
                 }
                 .accessibilityElement(children: .combine)
@@ -215,7 +215,7 @@ struct WorkoutSummaryView: View {
                 ) {
                     Image(systemName: "trophy.fill")
                         .font(.subheadline)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                         .accessibilityHidden(true)
                 }
                 .accessibilityElement(children: .combine)
@@ -262,13 +262,13 @@ struct WorkoutSummaryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(hasRatedMood ? moodLabel(displayedMood) : "Slide to rate")
                     .hexStyle(.displayM)
-                    .foregroundStyle(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+                    .foregroundStyle(hasRatedMood ? Color.liftAccent : Color.liftTextMuted)
                     .contentTransition(.opacity)
                     .animation(.easeOut(duration: 0.2), value: displayedMood)
                 Spacer()
                 Image(systemName: moodSymbol)
                     .font(.title2)
-                    .foregroundStyle(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+                    .foregroundStyle(hasRatedMood ? Color.liftAccent : Color.liftTextMuted)
                     .contentTransition(.symbolEffect(.replace))
                     .animation(.easeOut(duration: 0.2), value: displayedMood)
             }
@@ -286,7 +286,7 @@ struct WorkoutSummaryView: View {
                     Haptics.selection()
                 }
             }
-            .tint(hasRatedMood ? Color.accentColor : Color.liftTextMuted)
+            .tint(hasRatedMood ? Color.liftAccent : Color.liftTextMuted)
             .onChange(of: moodSliderValue) { _, _ in
                 // VoiceOver adjustable actions change the value without
                 // triggering onEditingChanged, so commit the rating here too.

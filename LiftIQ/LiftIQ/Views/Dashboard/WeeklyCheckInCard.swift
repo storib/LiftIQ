@@ -15,7 +15,7 @@ struct WeeklyCheckInCard: View {
                 VStack(alignment: .leading, spacing: LiftLayout.space8) {
                     Text("Coach")
                         .hexStyle(.coachLabel)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                     Text("Last week, reviewed.")
                         .hexStyle(.displayM)
                         .foregroundStyle(Color.liftText)
@@ -111,7 +111,7 @@ struct WeeklyCheckInCard: View {
             }
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "arrow.right")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                 Text("Next week: \(insights.actionItem)")
                     .hexStyle(.bodyL)
                     .foregroundStyle(Color.liftText)
@@ -146,7 +146,7 @@ struct WeeklyCheckInCard: View {
     private func ratingTint(_ rating: WeeklyInsights.Rating) -> Color {
         switch rating {
         case .great: return Color.liftSuccess
-        case .good: return Color.accentColor
+        case .good: return Color.liftAccent
         case .needsAttention: return Color.liftWarning
         }
     }

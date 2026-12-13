@@ -24,7 +24,7 @@ struct TemplateBrowserView: View {
                                 .font(.caption)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
-                                .background(Color.accentColor.opacity(0.1))
+                                .background(Color.liftAccent.opacity(0.1))
                                 .clipShape(Capsule())
                         }
                         Text(template.description)

@@ -25,8 +25,8 @@ struct AdaptChipsRow: View {
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .frame(minHeight: 36)
-                .background(Color.accentColor.opacity(0.1))
-                .foregroundStyle(Color.accentColor)
+                .background(Color.liftAccent.opacity(0.1))
+                .foregroundStyle(Color.liftAccent)
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)

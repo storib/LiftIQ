@@ -29,15 +29,15 @@ struct GoalSelectionView: View {
                             }
                             Spacer()
                             Image(systemName: viewModel.selectedGoals.contains(goal) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(viewModel.selectedGoals.contains(goal) ? Color.accentColor : Color.secondary)
+                                .foregroundStyle(viewModel.selectedGoals.contains(goal) ? Color.liftAccent : Color.secondary)
                                 .font(.title3)
                         }
                         .padding()
-                        .background(viewModel.selectedGoals.contains(goal) ? Color.accentColor.opacity(0.1) : Color(.secondarySystemBackground))
+                        .background(viewModel.selectedGoals.contains(goal) ? Color.liftAccent.opacity(0.1) : Color(.secondarySystemBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                         .overlay(
                             RoundedRectangle(cornerRadius: 12)
-                                .stroke(viewModel.selectedGoals.contains(goal) ? Color.accentColor : Color.clear, lineWidth: 2)
+                                .stroke(viewModel.selectedGoals.contains(goal) ? Color.liftAccent : Color.clear, lineWidth: 2)
                         )
                     }
                     .buttonStyle(.plain)

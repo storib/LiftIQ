@@ -53,7 +53,7 @@ struct SectionLabel: View {
     var body: some View {
         Text(text)
             .hexStyle(.label)
-            .foregroundStyle(isLive ? Color.accentColor : Color.liftTextMuted)
+            .foregroundStyle(isLive ? Color.liftAccent : Color.liftTextMuted)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -73,7 +73,7 @@ struct CoachBlock<Actions: View>: View {
         VStack(alignment: .leading, spacing: LiftLayout.space12) {
             Text("Coach")
                 .hexStyle(.coachLabel)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
             Text(headline)
                 .hexStyle(.displayM)
                 .foregroundStyle(Color.liftText)
@@ -137,7 +137,7 @@ struct CoachToast: View {
         HStack(spacing: LiftLayout.space12) {
             Image(systemName: systemImage)
                 .font(.system(.subheadline, weight: .bold))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
             Text(CoachText.attributed(message))
                 .font(.system(.subheadline, weight: .semibold))
                 .foregroundStyle(Color.liftText)
@@ -278,7 +278,7 @@ struct HexSheetRow: View {
                     if let systemImage {
                         Image(systemName: systemImage)
                             .frame(width: 24)
-                            .foregroundStyle(role == .destructive ? Color.liftDanger : Color.accentColor)
+                            .foregroundStyle(role == .destructive ? Color.liftDanger : Color.liftAccent)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)

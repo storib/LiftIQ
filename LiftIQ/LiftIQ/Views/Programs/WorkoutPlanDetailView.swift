@@ -47,7 +47,7 @@ struct WorkoutPlanDetailView: View {
                                         .font(.caption2)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
-                                        .background(Color.accentColor.opacity(0.1))
+                                        .background(Color.liftAccent.opacity(0.1))
                                         .clipShape(Capsule())
                                 }
                             }

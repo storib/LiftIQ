@@ -123,14 +123,14 @@ struct SetRowView: View {
 
     private var labelColor: Color {
         switch state {
-        case .current: return Color.accentColor
+        case .current: return Color.liftAccent
         case .done, .upcoming: return Color.liftTextMuted
         }
     }
 
     private var valueColor: Color {
         switch state {
-        case .current: return Color.accentColor
+        case .current: return Color.liftAccent
         case .done, .upcoming: return Color.liftTextMuted
         }
     }
@@ -142,7 +142,7 @@ struct SetRowView: View {
 
     private var ringColor: Color {
         switch state {
-        case .done, .current: return Color.accentColor
+        case .done, .current: return Color.liftAccent
         case .upcoming: return Color.liftLine
         }
     }
@@ -284,7 +284,7 @@ struct CurrentSetPanel<Actions: View>: View {
                     // accept it".
                     Text(ghost.isEmpty ? "\u{2013}" : ghost)
                         .hexStyle(.numeralXL)
-                        .foregroundStyle(ghost.isEmpty ? Color.liftTextMuted : Color.accentColor)
+                        .foregroundStyle(ghost.isEmpty ? Color.liftTextMuted : Color.liftAccent)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .contentTransition(.numericText())

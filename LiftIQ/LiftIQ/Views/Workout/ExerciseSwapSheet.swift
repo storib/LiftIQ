@@ -52,7 +52,7 @@ struct ExerciseSwapSheet: View {
         } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: candidate.isUsualAlternative ? "star.fill" : "arrow.triangle.2.circlepath")
-                    .foregroundStyle(candidate.isUsualAlternative ? Color.liftPR : Color.accentColor)
+                    .foregroundStyle(candidate.isUsualAlternative ? Color.liftPR : Color.liftAccent)
                     .frame(width: 22)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
@@ -68,7 +68,7 @@ struct ExerciseSwapSheet: View {
                     if let last = lastLine(candidate.lastLog) {
                         Text(last)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
                 }
                 Spacer()

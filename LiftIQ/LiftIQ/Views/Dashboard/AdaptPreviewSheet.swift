@@ -114,7 +114,7 @@ struct AdaptPreviewSheet: View {
                 } label: {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: candidate.isUsualAlternative ? "star.fill" : "arrow.triangle.2.circlepath")
-                            .foregroundStyle(candidate.isUsualAlternative ? Color.liftPR : Color.accentColor)
+                            .foregroundStyle(candidate.isUsualAlternative ? Color.liftPR : Color.liftAccent)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(candidate.exercise.name).foregroundStyle(.primary)
                             if !candidate.reasons.isEmpty {
@@ -122,7 +122,7 @@ struct AdaptPreviewSheet: View {
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             if let last = lastLine(candidate.lastLog) {
-                                Text(last).font(.caption.weight(.medium)).foregroundStyle(Color.accentColor)
+                                Text(last).font(.caption.weight(.medium)).foregroundStyle(Color.liftAccent)
                             }
                         }
                     }
@@ -200,7 +200,7 @@ struct AdaptPreviewSheet: View {
                     Label("~\(result.minutesBefore) min", systemImage: "clock")
                     Image(systemName: "arrow.right")
                     Label("~\(result.minutesAfter) min", systemImage: "clock.badge.checkmark")
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                     Spacer()
                 }
                 .font(.subheadline.weight(.semibold))
@@ -284,7 +284,7 @@ struct AdaptPreviewSheet: View {
         switch kind {
         case .removedExercise: return Color.liftWarning
         case .reducedSets, .restShortened: return .secondary
-        case .swappedExercise, .addedExercise: return Color.accentColor
+        case .swappedExercise, .addedExercise: return Color.liftAccent
         }
     }
 

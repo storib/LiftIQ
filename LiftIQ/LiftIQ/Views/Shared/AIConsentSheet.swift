@@ -11,7 +11,7 @@ struct AIConsentSheet: View {
                     VStack(spacing: 12) {
                         Image(systemName: "brain.head.profile.fill")
                             .font(.system(size: 44))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
 
                         Text("AI-Powered Workout Plans")
                             .font(.title2.bold())

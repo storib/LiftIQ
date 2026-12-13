@@ -276,7 +276,7 @@ struct DashboardView: View {
             if viewModel.weekStreak > 0 {
                 Label("\(viewModel.weekStreak) wk", systemImage: "flame.fill")
                     .font(.system(.subheadline, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color.liftAccent)
                     .accessibilityLabel("\(viewModel.weekStreak) week training streak")
             }
         }
@@ -337,7 +337,7 @@ struct DashboardView: View {
                 HStack(spacing: LiftLayout.space12) {
                     Text(adaptedSummary(adapted))
                         .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color.liftAccent)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
@@ -511,7 +511,7 @@ struct DashboardView: View {
                             Text(kg.asWeight(unit: unitSystem))
                                 .hexStyle(.numeralM)
                         }
-                        .foregroundStyle(isUp ? Color.accentColor : Color.liftText)
+                        .foregroundStyle(isUp ? Color.liftAccent : Color.liftText)
                     }
                 }
             }
@@ -802,7 +802,7 @@ struct DashboardView: View {
                             .foregroundStyle(Color.liftText)
                         Text("Estimated max trending up, about +\(Int((annualRate * 100).rounded()))% a year")
                             .font(.system(.subheadline, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color.liftAccent)
                     }
                     Spacer(minLength: 0)
                     Sparkline(values: highlight.series)
@@ -891,7 +891,7 @@ private struct DayWorkoutRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "dumbbell.fill")
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.liftAccent)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.workoutName)
