@@ -15,41 +15,19 @@ struct CoachSuggestionCard: View {
     @State private var showingModify = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "wand.and.stars")
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(suggestion.title)
-                        .font(.hexDisplay(22, relativeTo: .headline))
-                        .textCase(.uppercase)
-                    Text(suggestion.detail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+        CoachBlock(
+            headline: suggestion.title + ".",
+            message: suggestion.detail + " Backing off is one way through. A different exercise or rep range is another. Nothing changes until you save it."
+        ) {
+            QuietActionRow {
+                Button(suggestion.lifts.count == 1 ? "Suggest a change" : "Suggest changes") {
+                    onAction?("open")
+                    showingModify = true
                 }
-                Spacer()
+                .buttonStyle(QuietActionButtonStyle(color: .liftAccent))
+                Button("Not now", action: onDismiss)
             }
-
-            Text("Backing off the weight is one way through. Another is a different exercise or rep range — the AI can propose one, and nothing changes until you save it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Button(suggestion.lifts.count == 1 ? "Suggest a change" : "Suggest changes") {
-                onAction?("open")
-                showingModify = true
-            }
-            .buttonStyle(.liftTinted)
-
-            Button("Not now", action: onDismiss)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, minHeight: 44)
         }
-        .liftCard()
-        .padding(.horizontal)
         .onAppear { onAction?("shown") }
         .sheet(isPresented: $showingModify) {
             AIModifySheet(

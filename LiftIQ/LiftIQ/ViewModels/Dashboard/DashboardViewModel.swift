@@ -19,6 +19,23 @@ final class DashboardViewModel {
         return todayWorkout
     }
 
+    /// Lifts going up today on the recommended day, in plan order.
+    var todaysIncreases: [PlanSlotSuggestion] {
+        TodayPlan.increases(in: slotSuggestions, dayId: todayWorkout?.id)
+    }
+
+    /// The one coach block on Today, by the spec's priority.
+    func coachSlot(weeklyCheckInVisible: Bool, deloadWeek: Int?) -> TodayPlan.CoachSlot {
+        TodayPlan.coachSlot(
+            hasBlockReview: blockReview != nil,
+            hasProgramRefresh: programRefresh != nil,
+            hasCoachSuggestion: coachSuggestion != nil,
+            weeklyCheckInVisible: weeklyCheckInVisible,
+            todaysChange: todaysIncreases.first,
+            isDeloadWeek: blockProgress?.isDeloadWeek(deloadWeek) ?? false
+        )
+    }
+
     func revertAdaptation() {
         adaptedWorkout = nil
     }
@@ -44,6 +61,12 @@ final class DashboardViewModel {
     /// Completed sessions over the last ~year: feeds the week streak, block
     /// progress and the weekly check-in. Fetched once per load.
     private(set) var completedSessions: [WorkoutSession] = []
+    /// Every plan slot's progression suggestion from the last load with a
+    /// progression service: drives Today's "what changed" coach line and the
+    /// exercise preview's up arrows.
+    private(set) var slotSuggestions: [PlanSlotSuggestion] = []
+    /// Today's one progress highlight (biggest estimated-max gain this block).
+    private(set) var progressHighlight: ProgressHighlight?
     var weeklyVolume: Double = 0
     var weeklySessionCount: Int = 0
     var selectedDate: Date
@@ -157,6 +180,8 @@ final class DashboardViewModel {
         )
 
         guard let plan else {
+            progressHighlight = ProgressHighlight.best(from: sessions, since: windowStart)
+            slotSuggestions = []
             blockProgress = nil
             blockReview = nil
             programRefresh = nil
@@ -165,6 +190,7 @@ final class DashboardViewModel {
         }
         let progress = BlockProgress.compute(plan: plan, sessions: sessions)
         blockProgress = progress
+        progressHighlight = ProgressHighlight.best(from: sessions, since: plan.effectiveBlockStart)
 
         let slotSuggestions = progressionService.map {
             Self.currentSuggestions(plan: plan, sessions: sessions, progressionService: $0, exercises: exercises)
@@ -173,6 +199,7 @@ final class DashboardViewModel {
         // session delete) can't judge stalls: leave the card and the snoozes
         // as they were rather than reading "nothing stalled" as a recovery.
         if progressionService != nil {
+            self.slotSuggestions = slotSuggestions
             var names: [String: String] = [:]
             for log in sessions.flatMap(\.exerciseLogs) where names[log.exerciseId] == nil {
                 names[log.exerciseId] = log.exerciseName

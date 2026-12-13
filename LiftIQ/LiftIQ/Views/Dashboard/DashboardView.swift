@@ -1,19 +1,33 @@
 import SwiftUI
 
+/// Today (Hexbar spec, "Today screen"). Answers three questions in three
+/// seconds: what am I doing today, what changed since last time, and where
+/// do I tap to start. Top to bottom: greeting, block progress, hero, one
+/// coach block, Start with quiet actions, this week, one progress highlight.
+/// Stats and recent activity live on the Progress tab.
 struct DashboardView: View {
     @Environment(AppDependencies.self) private var dependencies
     @Environment(\.scenePhase) private var scenePhase
     @State private var viewModel = DashboardViewModel()
     @State private var workoutExecutionVM: WorkoutExecutionViewModel?
-    @State private var sessionPendingDeletion: WorkoutSession?
     @State private var healthError: String?
     @State private var showDiscardConfirmation = false
     @State private var weeklyCheckIn = WeeklyCheckInViewModel()
     @State private var adaptRequest: WorkoutAdaptationKind?
-    @State private var showingAdaptedPreview = false
+    @State private var showingAdjust = false
+    /// An adapt option picked in the Adjust sheet; presented once that sheet
+    /// is gone, since SwiftUI shows one sheet at a time.
+    @State private var pendingAdapt: WorkoutAdaptationKind?
+    @State private var showingExercises = false
 
     private var unitSystem: UnitSystem {
         dependencies.authService.currentUser?.profile.unitSystem ?? .imperial
+    }
+
+    /// The in-progress session, while it isn't already on screen.
+    private var activeSession: WorkoutSession? {
+        guard workoutExecutionVM == nil else { return nil }
+        return dependencies.workoutService.activeSession
     }
 
     private func startTodayWorkout(_ workout: WorkoutTemplate) {
@@ -40,41 +54,14 @@ struct DashboardView: View {
         workoutExecutionVM = vm
     }
 
-    private func adaptedBanner(_ adapted: AdaptedWorkout) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "bolt.badge.clock")
-                .foregroundStyle(Color.accentColor)
-            Text(adaptedSummary(adapted))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
-                .lineLimit(1)
-            Spacer()
-            Button("Revert") { viewModel.revertAdaptation() }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 10)
-        .frame(minHeight: 36)
-        .background(Color.accentColor.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityElement(children: .combine)
-    }
-
     private func adaptedSummary(_ adapted: AdaptedWorkout) -> String {
         let count = adapted.changes.count
         let changes = "\(count) change\(count == 1 ? "" : "s")"
         switch adapted.record.kind {
-        case .shortOnTime: return "Adapted: ~\(adapted.minutesAfter) min · \(changes)"
-        case .equipmentBusy: return "Adapted: equipment busy · \(changes)"
-        case .differentGym: return "Adapted: different gym · \(changes)"
+        case .shortOnTime: return "Adjusted to ~\(adapted.minutesAfter) min · \(changes)"
+        case .equipmentBusy: return "Adjusted for busy equipment · \(changes)"
+        case .differentGym: return "Adjusted for a different gym · \(changes)"
         }
-    }
-
-    /// "Up Next · Block 1 · Week 3 of 6" once a plan has block progress.
-    private var upNextLabel: String {
-        guard let progress = viewModel.blockProgress, !progress.isComplete else { return "Up Next" }
-        return "Up Next \u{2022} Block \(progress.blockNumber) \u{2022} Week \(progress.currentWeek) of \(progress.weekCount)"
     }
 
     private func prepareWeeklyCheckIn() {
@@ -126,84 +113,6 @@ struct DashboardView: View {
         )
     }
 
-    private func activeSessionCard(_ activeSession: WorkoutSession) -> some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "figure.run.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(Color.liftWarning)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Workout in Progress")
-                        .font(.subheadline.weight(.semibold))
-                    Text("\(activeSession.workoutName) \u{2022} \(Formatters.durationString(from: Int(Date().timeIntervalSince(activeSession.startedAt))))")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            Button("Resume Workout") {
-                resume(activeSession)
-            }
-            .buttonStyle(.liftFilled(fill: .liftWarningFill))
-        }
-        .liftCard(attention: .liftWarningSurface)
-        .padding(.horizontal)
-    }
-
-    /// A session that ran for hours is almost never still going. Offer to
-    /// close it at the last logged set — the repair that fixes both the
-    /// stored duration and the Apple Health export — before resuming.
-    private func staleSessionCard(_ session: WorkoutSession) -> some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "clock.badge.exclamationmark")
-                    .font(.title2)
-                    .foregroundStyle(Color.liftWarning)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Looks like this ran long")
-                        .font(.subheadline.weight(.semibold))
-                    Text(staleSubtitle(session))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            if session.lastCompletedSetAt != nil {
-                Button("Finish at last set") {
-                    Task { await finishStale() }
-                }
-                .buttonStyle(.liftFilled(fill: .liftWarningFill))
-                .disabled(viewModel.isRepairing)
-            }
-            HStack(spacing: 12) {
-                Button("Resume") { resume(session) }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                Button("Discard", role: .destructive) { showDiscardConfirmation = true }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .disabled(viewModel.isRepairing)
-        }
-        .liftCard(attention: .liftWarningSurface)
-        .padding(.horizontal)
-        .confirmationDialog("Discard this workout?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
-            Button("Discard Workout", role: .destructive) {
-                Task { await discardStale() }
-            }
-        } message: {
-            Text("Its sets and any records they set will be removed.")
-        }
-    }
-
-    private func staleSubtitle(_ session: WorkoutSession) -> String {
-        let started = "Started \(session.startedAt.relativeDescription.lowercased())"
-        guard let lastSet = session.lastCompletedSetAt else {
-            return "\(session.workoutName) \u{2022} \(started), no sets logged"
-        }
-        return "\(session.workoutName) \u{2022} \(started), last set \(lastSet.formatted(date: .omitted, time: .shortened))"
-    }
-
     private func finishStale() async {
         guard let userId = dependencies.authService.currentUserId else { return }
         await viewModel.finishStaleSessionAtLastSet(
@@ -224,278 +133,54 @@ struct DashboardView: View {
         )
     }
 
+    // MARK: Body
+
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                // Greeting
-                if let user = dependencies.authService.currentUser {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Hey, \(user.displayName)!")
-                                .font(.title2.bold())
-                            Text(Date().relativeDescription)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if viewModel.weekStreak > 0 {
-                            Label("\(viewModel.weekStreak) wk", systemImage: "flame.fill")
-                                .font(.headline)
-                                .foregroundStyle(Color.liftPR)
-                                .accessibilityLabel("\(viewModel.weekStreak) week training streak")
-                        }
-                    }
-                    .padding(.horizontal)
-                }
-
-                weekOverview
-
-                // Active session recovery
-                if let activeSession = dependencies.workoutService.activeSession,
-                   workoutExecutionVM == nil {
-                    if let stale = viewModel.staleSession, stale.id == activeSession.id {
-                        staleSessionCard(stale)
-                    } else {
-                        activeSessionCard(activeSession)
+            VStack(alignment: .leading, spacing: LiftLayout.sectionGap) {
+                VStack(alignment: .leading, spacing: LiftLayout.space24) {
+                    greetingLine
+                    if activeSession == nil, let progress = viewModel.blockProgress, !progress.isComplete {
+                        blockProgressView(progress)
                     }
                 }
 
-                // Next recommended workout — advances as plan days complete
-                if let workout = viewModel.effectiveTodayWorkout {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text(upNextLabel)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if let plan = dependencies.workoutService.activePlan, plan.workouts.count > 1 {
-                                Menu {
-                                    ForEach(plan.workouts) { template in
-                                        Button {
-                                            viewModel.selectWorkout(template)
-                                        } label: {
-                                            if template.id == viewModel.todayWorkout?.id {
-                                                Label("Day \(template.dayNumber) · \(template.name)", systemImage: "checkmark")
-                                            } else {
-                                                Text("Day \(template.dayNumber) · \(template.name)")
-                                            }
-                                        }
-                                    }
-                                } label: {
-                                    Label("Change", systemImage: "arrow.triangle.2.circlepath")
-                                        .font(.caption.weight(.medium))
-                                }
-                                .accessibilityLabel("Choose a different workout")
-                            }
-                        }
-
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(workout.name)
-                                .font(.title2.bold())
-
-                            HStack(spacing: 16) {
-                                Label("\(workout.exerciseGroups.flatMap(\.exercises).count) exercises", systemImage: "dumbbell.fill")
-                                Label("~\(workout.estimatedDurationMinutes) min", systemImage: "clock")
-                            }
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-
-                            if let progress = viewModel.blockProgress,
-                               progress.isDeloadWeek(dependencies.workoutService.activePlan?.deloadWeek) {
-                                Label("Deload week (optional): keep the weights, cut a set or two.", systemImage: "leaf")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            HStack {
-                                ForEach(workout.targetMuscleGroups, id: \.self) { group in
-                                    Text(group.displayName)
-                                        .font(.caption2)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(Color.accentColor.opacity(0.1))
-                                        .clipShape(Capsule())
-                                }
-                            }
-
-                            if let adapted = viewModel.adaptedWorkout, adapted.template.id == workout.id {
-                                adaptedBanner(adapted)
-                            } else {
-                                AdaptChipsRow(
-                                    lastMinutes: UserDefaults.standard.object(forKey: AdaptWorkoutViewModel.lastMinutesKey) as? Int ?? 30,
-                                    onPick: { adaptRequest = $0 }
-                                )
-                            }
-
-                            Button("Start Workout") {
-                                startTodayWorkout(workout)
-                            }
-                            .buttonStyle(.liftFilled)
-                            .padding(.top, 4)
-                        }
-                        .liftCard()
+                if let session = activeSession {
+                    activeSessionSection(session)
+                } else if let workout = viewModel.effectiveTodayWorkout {
+                    VStack(alignment: .leading, spacing: LiftLayout.space24) {
+                        hero(workout)
+                        coachSlot
+                        startSection(workout)
                     }
-                    .padding(.horizontal)
                 } else if dependencies.workoutService.activePlan == nil && !viewModel.isLoading {
-                    // No active plan
-                    VStack(spacing: 12) {
-                        EmptyStateView(
-                            icon: "plus.circle",
-                            title: "No active program",
-                            message: "Create a workout plan to get started"
-                        )
-                        NavigationLink("Browse Programs") {
-                            TemplateBrowserView()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(Color.liftButtonFill)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal)
+                    noProgram
+                } else {
+                    coachSlot
                 }
 
-                // Supporting cards: checkpoints and suggestions sit below
-                // Up Next so they never compete with starting the workout.
-                if let review = viewModel.blockReview, let plan = dependencies.workoutService.activePlan {
-                    BlockReviewCard(
-                        review: review,
-                        plan: plan,
-                        onKeepGoing: {
-                            dependencies.betaEvents.log("block_review_action", ["action": "keep"])
-                            Task { await keepGoing(plan) }
-                        },
-                        onPlanModified: { modified in
-                            dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
-                            Task { await keepGoing(modified) }
-                        },
-                        onAction: { action in dependencies.betaEvents.log("block_review_action", ["action": action]) }
-                    )
-                } else if let refresh = viewModel.programRefresh,
-                          let plan = dependencies.workoutService.activePlan {
-                    ProgramRefreshCard(
-                        refresh: refresh,
-                        plan: plan,
-                        onKeepGoing: {
-                            dependencies.betaEvents.log("program_refresh_action", ["action": "keep"])
-                            Task { await dismissRefresh(plan, modified: false) }
-                        },
-                        onPlanModified: { modified in
-                            dependencies.betaEvents.log("program_refresh_action", ["action": "tweak"])
-                            Task { await dismissRefresh(modified, modified: true) }
-                        },
-                        onAction: { action in
-                            dependencies.betaEvents.log("program_refresh_action", ["action": action])
-                        }
-                    )
-                } else if let suggestion = viewModel.coachSuggestion,
-                          let plan = dependencies.workoutService.activePlan,
-                          let userId = dependencies.authService.currentUserId {
-                    CoachSuggestionCard(
-                        suggestion: suggestion,
-                        plan: plan,
-                        onPlanModified: { modified in
-                            dependencies.betaEvents.log("coach_suggestion_action", ["action": "applied", "lifts": suggestion.lifts.count])
-                            viewModel.applyCoachSuggestion(plan: modified, userId: userId, workoutService: dependencies.workoutService)
-                        },
-                        onDismiss: {
-                            dependencies.betaEvents.log("coach_suggestion_action", ["action": "dismiss", "lifts": suggestion.lifts.count])
-                            viewModel.dismissCoachSuggestion(userId: userId)
-                        },
-                        onAction: { action in
-                            dependencies.betaEvents.log("coach_suggestion_action", ["action": action, "lifts": suggestion.lifts.count])
-                        }
-                    )
-                }
+                thisWeek
 
-                // Quick Stats
-                HStack(spacing: 12) {
-                    StatCardView(
-                        title: "This Week",
-                        value: "\(viewModel.weeklySessionCount)",
-                        subtitle: "workouts",
-                        icon: "figure.strengthtraining.traditional"
-                    )
-                    let weeklyVolume = UnitConversionService.convertWeight(viewModel.weeklyVolume, to: unitSystem)
-                    StatCardView(
-                        title: "Volume",
-                        value: weeklyVolume > 0 ? "\(Int(weeklyVolume / 1000))k" : "0",
-                        subtitle: "\(UnitConversionService.weightLabel(for: unitSystem)) lifted",
-                        icon: "scalemass.fill"
-                    )
-                }
-                .padding(.horizontal)
-
-                if weeklyCheckIn.state != .hidden {
-                    WeeklyCheckInCard(viewModel: weeklyCheckIn)
-                }
-
-                // Recent Activity
-                if !dependencies.workoutService.recentSessions.isEmpty {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Recent Activity")
-                                .font(.headline)
-                            Spacer()
-                            NavigationLink {
-                                WorkoutHistoryView()
-                            } label: {
-                                Text("See All")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                        }
-                        .padding(.horizontal)
-
-                        ForEach(dependencies.workoutService.recentSessions.prefix(5)) { session in
-                            NavigationLink {
-                                SessionDetailView(session: session)
-                            } label: {
-                                SessionRowContent(session: session, unitSystem: unitSystem)
-                                    .padding()
-                                    .background(Color.liftCardBackground)
-                                    .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Delete Workout", role: .destructive) {
-                                    sessionPendingDeletion = session
-                                }
-                            }
-                            .padding(.horizontal)
-                        }
-                    }
+                if let highlight = viewModel.progressHighlight {
+                    progressHighlight(highlight)
                 }
             }
-            .padding(.vertical)
+            .padding(.horizontal, LiftLayout.screenMargin)
+            .padding(.vertical, LiftLayout.space16)
         }
         .defaultScrollAnchor(designPreviewScrollAnchor)
-        .background(Color(.systemGroupedBackground))
-        .navigationTitle("Dashboard")
+        .background(Color.liftBackground)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Today")
         .refreshable {
             await reloadDashboard()
         }
-        .confirmationDialog(
-            "Delete this workout?",
-            isPresented: Binding(
-                get: { sessionPendingDeletion != nil },
-                set: { if !$0 { sessionPendingDeletion = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Delete Workout", role: .destructive) {
-                if let session = sessionPendingDeletion, let userId = dependencies.authService.currentUserId {
-                    Task {
-                        try? await dependencies.workoutService.deleteSession(session)
-                        await viewModel.load(
-                            workoutService: dependencies.workoutService,
-                            healthKitService: dependencies.healthKitService,
-                            userId: userId
-                        )
-                    }
-                }
-                sessionPendingDeletion = nil
+        .confirmationDialog("Discard this workout?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
+            Button("Discard Workout", role: .destructive) {
+                Task { await discardStale() }
             }
         } message: {
-            Text("This removes the workout and any records it set. This can't be undone.")
+            Text("Its sets and any records they set will be removed.")
         }
         .alert("Apple Health", isPresented: Binding(
             get: { healthError != nil },
@@ -512,6 +197,14 @@ struct DashboardView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.repairError ?? "")
+        }
+        .sheet(isPresented: $showingAdjust, onDismiss: {
+            if let kind = pendingAdapt {
+                pendingAdapt = nil
+                adaptRequest = kind
+            }
+        }) {
+            adjustSheet
         }
         .sheet(item: $adaptRequest) { kind in
             if let template = viewModel.todayWorkout,
@@ -565,30 +258,389 @@ struct DashboardView: View {
         }
     }
 
-    private var weekOverview: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    // MARK: Greeting and block
+
+    private var greetingLine: some View {
+        HStack(alignment: .lastTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .hexStyle(.secondary)
+                    .foregroundStyle(Color.liftTextMuted)
+                Text(greetingText)
+                    .font(.title2.weight(.semibold))
+                    .foregroundStyle(Color.liftText)
+            }
+            Spacer(minLength: LiftLayout.space8)
+            if viewModel.weekStreak > 0 {
+                Label("\(viewModel.weekStreak) wk", systemImage: "flame.fill")
+                    .font(.system(.subheadline, weight: .bold))
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityLabel("\(viewModel.weekStreak) week training streak")
+            }
+        }
+    }
+
+    private var greetingText: String {
+        let greeting = TodayPlan.greeting(at: Date())
+        guard let name = dependencies.authService.currentUser?.displayName
+            .split(separator: " ").first, !name.isEmpty else { return greeting }
+        return "\(greeting), \(name)"
+    }
+
+    /// "Week 3 of 6 · 2 of 4 this week" over one segment per week.
+    private func blockProgressView(_ progress: BlockProgress) -> some View {
+        let perWeek = max(1, progress.workoutsPerWeek)
+        let doneThisWeek = progress.completedSessions % perWeek
+        return VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel("Week \(progress.currentWeek) of \(progress.weekCount) · \(doneThisWeek) of \(perWeek) this week")
+            HStack(spacing: 4) {
+                ForEach(1...max(1, progress.weekCount), id: \.self) { week in
+                    Capsule()
+                        .fill(segmentColor(week: week, current: progress.currentWeek))
+                        .frame(height: 4)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func segmentColor(week: Int, current: Int) -> Color {
+        if week < current { return .liftAccent }
+        if week == current { return Color.liftAccent.opacity(0.45) }
+        return .liftLine
+    }
+
+    // MARK: Hero
+
+    private func hero(_ workout: WorkoutTemplate) -> some View {
+        let adapted = viewModel.adaptedWorkout.flatMap { $0.template.id == workout.id ? $0 : nil }
+        let minutes = adapted?.minutesAfter ?? workout.estimatedDurationMinutes
+        return VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel("Up next")
+            Text(workout.name)
+                .hexStyle(.displayXL)
+                .foregroundStyle(Color.liftText)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
+                .accessibilityAddTraits(.isHeader)
+            Text(TodayPlan.heroLine(workout, minutes: minutes))
+                .hexStyle(.body)
+                .foregroundStyle(Color.liftText)
+            if !workout.targetMuscleGroups.isEmpty {
+                Text(workout.targetMuscleGroups.map(\.displayName).joined(separator: ", "))
+                    .hexStyle(.secondary)
+                    .foregroundStyle(Color.liftTextMuted)
+            }
+            if let adapted {
+                HStack(spacing: LiftLayout.space12) {
+                    Text(adaptedSummary(adapted))
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Button("Undo") { viewModel.revertAdaptation() }
+                        .buttonStyle(.quietAction)
+                        .accessibilityLabel("Undo today's adjustment")
+                }
+            }
+        }
+    }
+
+    // MARK: Coach slot
+
+    @ViewBuilder
+    private var coachSlot: some View {
+        let plan = dependencies.workoutService.activePlan
+        switch viewModel.coachSlot(
+            weeklyCheckInVisible: weeklyCheckIn.state != .hidden,
+            deloadWeek: plan?.deloadWeek
+        ) {
+        case .blockReview:
+            if let review = viewModel.blockReview, let plan {
+                BlockReviewCard(
+                    review: review,
+                    plan: plan,
+                    onKeepGoing: {
+                        dependencies.betaEvents.log("block_review_action", ["action": "keep"])
+                        Task { await keepGoing(plan) }
+                    },
+                    onPlanModified: { modified in
+                        dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
+                        Task { await keepGoing(modified) }
+                    },
+                    onAction: { action in dependencies.betaEvents.log("block_review_action", ["action": action]) }
+                )
+            }
+        case .programRefresh:
+            if let refresh = viewModel.programRefresh, let plan {
+                ProgramRefreshCard(
+                    refresh: refresh,
+                    plan: plan,
+                    onKeepGoing: {
+                        dependencies.betaEvents.log("program_refresh_action", ["action": "keep"])
+                        Task { await dismissRefresh(plan, modified: false) }
+                    },
+                    onPlanModified: { modified in
+                        dependencies.betaEvents.log("program_refresh_action", ["action": "tweak"])
+                        Task { await dismissRefresh(modified, modified: true) }
+                    },
+                    onAction: { action in
+                        dependencies.betaEvents.log("program_refresh_action", ["action": action])
+                    }
+                )
+            }
+        case .coachSuggestion:
+            if let suggestion = viewModel.coachSuggestion, let plan,
+               let userId = dependencies.authService.currentUserId {
+                CoachSuggestionCard(
+                    suggestion: suggestion,
+                    plan: plan,
+                    onPlanModified: { modified in
+                        dependencies.betaEvents.log("coach_suggestion_action", ["action": "applied", "lifts": suggestion.lifts.count])
+                        viewModel.applyCoachSuggestion(plan: modified, userId: userId, workoutService: dependencies.workoutService)
+                    },
+                    onDismiss: {
+                        dependencies.betaEvents.log("coach_suggestion_action", ["action": "dismiss", "lifts": suggestion.lifts.count])
+                        viewModel.dismissCoachSuggestion(userId: userId)
+                    },
+                    onAction: { action in
+                        dependencies.betaEvents.log("coach_suggestion_action", ["action": action, "lifts": suggestion.lifts.count])
+                    }
+                )
+            }
+        case .weeklyCheckIn:
+            WeeklyCheckInCard(viewModel: weeklyCheckIn)
+        case .progressionChange(let change):
+            progressionCoach(change)
+        case .deload:
+            CoachBlock(
+                headline: "Deload week.",
+                message: "Optional, but smart: keep the weights and cut a set or two. Recovery is training too, just quieter."
+            )
+        case .none:
+            EmptyView()
+        }
+    }
+
+    /// The default coach line: today's weight increase.
+    private func progressionCoach(_ change: PlanSlotSuggestion) -> some View {
+        let name = exerciseName(change.planned.exerciseId)
+        let newWeight = change.suggestion.suggestedWeight.asWeight(unit: unitSystem)
+        var previous = "\(change.planned.repsMax) reps"
+        var delta = ""
+        if case .increase(let previousTopKg) = change.suggestion.reason {
+            previous += " at \(previousTopKg.asWeight(unit: unitSystem))"
+            let up = change.suggestion.suggestedWeight - previousTopKg
+            if up > 0 { delta = "Up \(up.asWeight(unit: unitSystem)) on \(name)." }
+        }
+        var message = CoachVoice.weightUp(
+            exercise: name, earnedWith: previous, newWeight: newWeight,
+            seed: change.planned.id + newWeight
+        )
+        let others = viewModel.todaysIncreases.count - 1
+        if others > 0 {
+            message += " \(others) more lift\(others == 1 ? "" : "s") go\(others == 1 ? "es" : "") up too."
+        }
+        return CoachBlock(headline: delta.isEmpty ? "\(name) goes up." : delta, message: message)
+    }
+
+    private func exerciseName(_ id: String) -> String {
+        dependencies.exerciseService.exercises.first { $0.id == id }?.name ?? "This lift"
+    }
+
+    // MARK: Start
+
+    private func startSection(_ workout: WorkoutTemplate) -> some View {
+        VStack(spacing: LiftLayout.space8) {
+            Button("Start workout") { startTodayWorkout(workout) }
+                .buttonStyle(.liftFilled)
+            QuietActionRow {
+                Button("Adjust workout") { showingAdjust = true }
+                Button(showingExercises ? "Hide exercises" : "View exercises") {
+                    withAnimation(.easeOut(duration: 0.2)) { showingExercises.toggle() }
+                }
+            }
+            if showingExercises {
+                exerciseList(workout)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// Number, exercise, sets × reps and today's weight. A weight that went
+    /// up is in accent with an up arrow.
+    private func exerciseList(_ workout: WorkoutTemplate) -> some View {
+        let planned = workout.exerciseGroups.flatMap(\.exercises)
+        let weights = TodayPlan.suggestedWeights(in: viewModel.slotSuggestions, dayId: workout.id)
+        let increased = Set(viewModel.todaysIncreases.map(\.planned.id))
+        return VStack(spacing: 0) {
+            ForEach(Array(planned.enumerated()), id: \.element.id) { index, item in
+                HexListRow(
+                    number: "\(index + 1)",
+                    title: exerciseName(item.exerciseId),
+                    detail: setsAndReps(item),
+                    showsHairline: index < planned.count - 1
+                ) {
+                    if let kg = weights[item.id] {
+                        let isUp = increased.contains(item.id)
+                        HStack(spacing: 4) {
+                            if isUp {
+                                Image(systemName: "arrow.up")
+                                    .font(.caption.weight(.bold))
+                                    .accessibilityLabel("Up today")
+                            }
+                            Text(kg.asWeight(unit: unitSystem))
+                                .hexStyle(.numeralM)
+                        }
+                        .foregroundStyle(isUp ? Color.accentColor : Color.liftText)
+                    }
+                }
+            }
+        }
+        .padding(.top, LiftLayout.space8)
+    }
+
+    private func setsAndReps(_ item: PlannedExercise) -> String {
+        let reps = item.repsMin == item.repsMax ? "\(item.repsMax)" : "\(item.repsMin)-\(item.repsMax)"
+        return "\(item.sets) × \(reps)"
+    }
+
+    // MARK: Adjust sheet
+
+    private var adjustSheet: some View {
+        let lastMinutes = UserDefaults.standard.object(forKey: AdaptWorkoutViewModel.lastMinutesKey) as? Int ?? 30
+        let plan = dependencies.workoutService.activePlan
+        return ScrollView {
+            HexSheet(title: "Adjust workout") {
+                VStack(spacing: 0) {
+                    HexSheetRow(title: "I have \(lastMinutes) min", systemImage: "clock",
+                                detail: "Trim it to fit, first lift untouched") { pickAdapt(.shortOnTime) }
+                    HexSheetRow(title: "Equipment is busy", systemImage: "arrow.triangle.2.circlepath",
+                                detail: "Swap in something that works the same muscles") { pickAdapt(.equipmentBusy) }
+                    HexSheetRow(title: "Somewhere else", systemImage: "mappin.and.ellipse",
+                                detail: "Fit today to another gym's equipment") { pickAdapt(.differentGym) }
+                }
+                if let plan, plan.workouts.count > 1 {
+                    SectionLabel("Change day")
+                        .padding(.top, LiftLayout.space8)
+                    VStack(spacing: 0) {
+                        ForEach(plan.workouts) { template in
+                            HexSheetRow(
+                                title: template.name,
+                                systemImage: template.id == viewModel.todayWorkout?.id ? "checkmark" : nil,
+                                detail: "Day \(template.dayNumber)"
+                            ) {
+                                viewModel.selectWorkout(template)
+                                showingAdjust = false
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, LiftLayout.space24)
+        }
+        .presentationDetents([.medium, .large])
+        .hexSheet()
+    }
+
+    private func pickAdapt(_ kind: WorkoutAdaptationKind) {
+        pendingAdapt = kind
+        showingAdjust = false
+    }
+
+    // MARK: Active session
+
+    /// An in-progress session takes over the hero: IN PROGRESS, Resume, and
+    /// for one that ran long, a coach block offering to end it at the last set.
+    private func activeSessionSection(_ session: WorkoutSession) -> some View {
+        let isStale = viewModel.staleSession?.id == session.id
+        return VStack(alignment: .leading, spacing: LiftLayout.space24) {
+            VStack(alignment: .leading, spacing: LiftLayout.space8) {
+                SectionLabel("In progress", isLive: true)
+                Text(session.workoutName)
+                    .hexStyle(.displayXL)
+                    .foregroundStyle(Color.liftText)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                Text(activeSubtitle(session))
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftTextMuted)
+            }
+            if isStale {
+                CoachBlock(
+                    headline: "Looks like this ran long.",
+                    message: session.lastCompletedSetAt != nil
+                        ? "Finish will end it at your last set, so the time on record is the time you actually lifted."
+                        : "No sets logged yet. Resume if you're still at it, or discard it."
+                )
+            }
+            VStack(spacing: LiftLayout.space8) {
+                Button("Resume workout") { resume(session) }
+                    .buttonStyle(.liftFilled)
+                QuietActionRow {
+                    if isStale && session.lastCompletedSetAt != nil {
+                        Button("Finish at last set") { Task { await finishStale() } }
+                    }
+                    if isStale {
+                        Button("Discard", role: .destructive) { showDiscardConfirmation = true }
+                            .buttonStyle(QuietActionButtonStyle(color: .liftDanger))
+                    }
+                }
+                .disabled(viewModel.isRepairing)
+            }
+        }
+    }
+
+    private func activeSubtitle(_ session: WorkoutSession) -> String {
+        let elapsed = Formatters.durationString(from: Int(Date().timeIntervalSince(session.startedAt)))
+        guard let lastSet = session.lastCompletedSetAt else { return "Started \(elapsed) ago · no sets logged" }
+        return "Started \(elapsed) ago · last set \(lastSet.formatted(date: .omitted, time: .shortened))"
+    }
+
+    // MARK: No program
+
+    private var noProgram: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space16) {
+            SectionLabel("Up next")
+            Text("No program yet.")
+                .hexStyle(.displayL)
+                .foregroundStyle(Color.liftText)
+            Text("Pick one from the templates and Today fills itself in.")
+                .hexStyle(.bodyL)
+                .foregroundStyle(Color.liftTextMuted)
+            NavigationLink {
+                TemplateBrowserView()
+            } label: {
+                Text("Browse programs")
+            }
+            .buttonStyle(.liftFilled)
+        }
+    }
+
+    // MARK: This week
+
+    private var thisWeek: some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space12) {
             HStack {
-                Text("This Week")
-                    .font(.headline)
+                SectionLabel("This week")
                 Spacer()
                 NavigationLink {
                     WorkoutHistoryView()
                 } label: {
                     Image(systemName: "calendar")
+                        .foregroundStyle(Color.liftTextMuted)
                         .frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Open workout history")
             }
-
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 ForEach(viewModel.weekDays, id: \.self) { day in
                     weekDayButton(day)
                 }
             }
-
             selectedDaySummary
         }
-        .padding(.horizontal)
     }
 
     private func weekDayButton(_ day: Date) -> some View {
@@ -599,40 +651,45 @@ struct DashboardView: View {
         return Button {
             viewModel.selectedDate = day
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: LiftLayout.space8) {
                 Text(day, format: .dateTime.weekday(.narrow))
-                    .font(.caption2.weight(.semibold))
-                Text(day, format: .dateTime.day())
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-                HStack(spacing: 3) {
-                    Circle()
-                        .fill(isSelected ? Color.white : Color.accentColor)
-                        .frame(width: 5, height: 5)
-                        .opacity(hasSession ? 1 : 0)
-                    Circle()
-                        .fill(isSelected ? Color.white.opacity(0.75) : Color.liftSuccess)
-                        .frame(width: 5, height: 5)
-                        .opacity(hasExternalActivity ? 1 : 0)
-                }
-                .frame(height: 5)
+                    .font(.system(.subheadline, weight: isSelected ? .bold : .semibold))
+                    .foregroundStyle(isSelected ? Color.liftText : Color.liftTextMuted)
+                dayDot(hasSession: hasSession, isToday: day.isToday, hasExternal: hasExternalActivity)
             }
-            .frame(maxWidth: .infinity, minHeight: 60)
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background(isSelected ? Color.liftButtonFill : Color.liftCardBackground)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                if day.isToday && !isSelected {
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(Color.accentColor, lineWidth: 1)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: LiftLayout.controlRadius)
+                        .fill(Color.liftSurface)
                 }
             }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-        .accessibilityValue([hasSession ? "LiftIQ workout" : nil, hasExternalActivity ? "Health activity" : nil]
+        .accessibilityValue([hasSession ? "Workout" : nil, hasExternalActivity ? "Health activity" : nil]
             .compactMap { $0 }
             .joined(separator: ", "))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// Filled orange: a workout. Orange ring: today. Muted ring: Apple
+    /// Health activity. A short line: nothing logged.
+    @ViewBuilder
+    private func dayDot(hasSession: Bool, isToday: Bool, hasExternal: Bool) -> some View {
+        Group {
+            if hasSession {
+                Circle().fill(Color.liftAccent)
+            } else if isToday {
+                Circle().strokeBorder(Color.liftAccent, lineWidth: 1.5)
+            } else if hasExternal {
+                Circle().strokeBorder(Color.liftTextMuted, lineWidth: 1.5)
+            } else {
+                Capsule().fill(Color.liftLine).frame(height: 2)
+            }
+        }
+        .frame(width: 8, height: 8)
     }
 
     @ViewBuilder
@@ -646,35 +703,21 @@ struct DashboardView: View {
         let offersHealth = dependencies.healthKitService.isAvailable
             && !dependencies.healthKitService.isActivityImportEnabled
 
-        if sessions.isEmpty && activities.isEmpty {
-            // An empty day is one line, so Up Next stays near the top; the
-            // Health entry point rides along as a compact trailing button.
-            HStack(spacing: 8) {
-                Text(viewModel.selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                    .font(.subheadline.weight(.semibold))
-                Text(viewModel.selectedDate > Date() ? "Nothing here yet" : "No activity recorded")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-                if offersHealth {
-                    Button {
-                        Task { await connectAppleHealth() }
-                    } label: {
-                        Label("Apple Health", systemImage: "heart.text.square")
-                            .font(.subheadline.weight(.medium))
-                            .lineLimit(1)
-                            .frame(minHeight: 44)
-                    }
-                    .accessibilityLabel("Show Apple Health activity")
+        VStack(alignment: .leading, spacing: 0) {
+            if sessions.isEmpty && activities.isEmpty {
+                HStack(spacing: LiftLayout.space8) {
+                    Text(viewModel.selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Color.liftText)
+                    Text(viewModel.selectedDate > Date() ? "Nothing here yet" : "Rest day")
+                        .hexStyle(.secondary)
+                        .foregroundStyle(Color.liftTextMuted)
+                        .lineLimit(1)
+                    Spacer(minLength: LiftLayout.space8)
+                    if offersHealth { healthButton(compact: true) }
                 }
-            }
-            .frame(minHeight: 44)
-        } else {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(viewModel.selectedDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                    .font(.subheadline.weight(.semibold))
-
+                .frame(minHeight: 44)
+            } else {
                 ForEach(sessions) { session in
                     NavigationLink {
                         SessionDetailView(session: session)
@@ -683,24 +726,55 @@ struct DashboardView: View {
                     }
                     .buttonStyle(.plain)
                 }
-
                 ForEach(activities) { activity in
                     ExternalActivityRow(activity: activity, unitSystem: unitSystem)
                 }
-
-                if offersHealth {
-                    Button {
-                        Task { await connectAppleHealth() }
-                    } label: {
-                        Label("Show Apple Health Activity", systemImage: "heart.text.square")
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .padding(.top, 2)
-                }
+                if offersHealth { healthButton(compact: false) }
             }
-            .padding(.bottom, 2)
         }
     }
+
+    private func healthButton(compact: Bool) -> some View {
+        Button {
+            Task { await connectAppleHealth() }
+        } label: {
+            Label(compact ? "Apple Health" : "Show Apple Health activity", systemImage: "heart.text.square")
+                .font(.system(.subheadline, weight: .medium))
+                .foregroundStyle(Color.liftTextMuted)
+                .lineLimit(1)
+                .frame(minHeight: 44)
+        }
+        .accessibilityLabel("Show Apple Health activity")
+    }
+
+    // MARK: Progress highlight
+
+    private func progressHighlight(_ highlight: ProgressHighlight) -> some View {
+        VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            SectionLabel("Progress")
+            HStack(alignment: .bottom, spacing: LiftLayout.space16) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(highlight.exerciseName)
+                        .hexStyle(.body)
+                        .foregroundStyle(Color.liftText)
+                    Text(highlight.latestKg.asWeight(unit: unitSystem))
+                        .hexStyle(.numeralM)
+                        .foregroundStyle(Color.liftText)
+                    Text("+\(highlight.changeKg.asWeight(unit: unitSystem)) est. max this block")
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                Spacer(minLength: 0)
+                Sparkline(values: highlight.series)
+                    .stroke(Color.liftAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                    .frame(width: 96, height: 40)
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Loading
 
     /// Lets the debug design harness screenshot the bottom of the Dashboard.
     private var designPreviewScrollAnchor: UnitPoint? {
@@ -735,6 +809,26 @@ struct DashboardView: View {
         } catch {
             healthError = error.localizedDescription
         }
+    }
+}
+
+/// A small trend line through `values`, scaled to fill its frame.
+private struct Sparkline: Shape {
+    let values: [Double]
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard values.count > 1, let low = values.min(), let high = values.max() else { return path }
+        let span = max(high - low, 0.0001)
+        let step = rect.width / CGFloat(values.count - 1)
+        for (index, value) in values.enumerated() {
+            let point = CGPoint(
+                x: rect.minX + CGFloat(index) * step,
+                y: rect.maxY - CGFloat((value - low) / span) * rect.height
+            )
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
     }
 }
 
@@ -807,26 +901,3 @@ private struct ExternalActivityRow: View {
     }
 }
 
-struct StatCardView: View {
-    let title: String
-    let value: String
-    let subtitle: String
-    let icon: String
-
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.title3)
-                .foregroundStyle(Color.accentColor)
-            Text(value)
-                .font(.title.bold())
-            Text(subtitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(LiftLayout.cardPadding)
-        .background(Color.liftCardBackground)
-        .clipShape(RoundedRectangle(cornerRadius: LiftLayout.cardRadius))
-    }
-}
