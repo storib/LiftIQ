@@ -138,7 +138,7 @@ enum CoachVoice {
     /// Sign-off after a full workout. `nextSession` e.g. "Lower Body A is Tuesday".
     static func workoutComplete(highlight: String?, nextSession: String?, seed: String) -> String {
         let close = pick([
-            "Good work today, now go eat something.",
+            "Proud of that one, now go eat something.",
             "That was honest work, so rest up and eat well.",
             "You showed up and did the work, which is the whole trick.",
         ], seed: seed + "close")
