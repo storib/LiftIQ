@@ -117,6 +117,7 @@ final class AuthService {
         // Device-local caches keyed by this user go too.
         WeeklyInsightsStore().clear(userId: userId)
         CoachSuggestionStore().clear(userId: userId)
+        UserDefaults.standard.removeObject(forKey: DashboardViewModel.roughDaysDismissedKey(userId: userId))
 
         currentUserId = nil
         currentUser = nil
