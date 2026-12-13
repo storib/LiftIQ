@@ -896,7 +896,7 @@ private struct DayWorkoutRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.workoutName)
                     .font(.subheadline.weight(.semibold))
-                Text("LiftIQ · \(Formatters.durationString(from: session.durationSeconds))")
+                Text("Hexbar · \(Formatters.durationString(from: session.durationSeconds))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
