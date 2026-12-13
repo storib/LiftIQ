@@ -10,6 +10,7 @@ struct LiftIQApp: App {
     init() {
         Self.configureFirebase()
         HexFonts.register()
+        HexAppearance.apply()
         let dependencies = AppDependencies()
         #if DEBUG
         if DesignPreview.isActive { DesignPreview.seed(dependencies) }

@@ -146,28 +146,30 @@ extension View {
     }
 }
 
-/// Full-width filled button with white text on `liftButtonFill` (or another
-/// fill that clears 4.5:1 with white, e.g. `liftWarningFill`).
+/// The primary button: full width, 58 pt, radius 16, white Body L Bold on
+/// `liftButtonFill` (or another fill that clears 4.5:1 with white). Scales
+/// to 98% while pressed. At most one per screen.
 struct LiftFilledButtonStyle: ButtonStyle {
     var fill: Color = .liftButtonFill
-    var font: Font = .headline
+    var font: Font = .system(.body, weight: .bold)
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(font)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, minHeight: LiftLayout.primaryButtonHeight)
             .background(fill)
             .foregroundStyle(.white)
             .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .opacity(isEnabled ? 1 : 0.5)
     }
 }
 
 extension ButtonStyle where Self == LiftFilledButtonStyle {
     static var liftFilled: LiftFilledButtonStyle { LiftFilledButtonStyle() }
-    static func liftFilled(fill: Color, font: Font = .headline) -> LiftFilledButtonStyle {
+    static func liftFilled(fill: Color, font: Font = .system(.body, weight: .bold)) -> LiftFilledButtonStyle {
         LiftFilledButtonStyle(fill: fill, font: font)
     }
 }
