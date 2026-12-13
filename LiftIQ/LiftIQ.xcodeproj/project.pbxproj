@@ -102,6 +102,7 @@
 		7945B2D974A38E565AA7C31B /* SessionReminderScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F19CF2611F01A6F04D1CFDB /* SessionReminderScheduler.swift */; };
 		79F0F803C8B58CDD94548585 /* Epley.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6912B9ED87127594DDADBC51 /* Epley.swift */; };
 		83D56BE181900E507D574690 /* CoachVoice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B9214936207791F547CD4ED /* CoachVoice.swift */; };
+		CF54F5A7BB6C2E80144943FA /* SlotHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CBDE96FA46FF69B72D87584 /* SlotHistory.swift */; };
 		7A863FC5103A478F0BDCA749 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C2921AC8CAA5FDA1014FB41 /* PrivacyInfo.xcprivacy */; };
 		7BA3DB4AAC4A87BE0BD3EDD8 /* WorkoutAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAE18E7AB875ABF5C3C6FE26 /* WorkoutAdapter.swift */; };
 		7C614D94D0C8D412D8BC786F /* ProgressOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F337B6B89327588807F14FC1 /* ProgressOverview.swift */; };
@@ -144,6 +145,7 @@
 		C82C5FC6D526E0FD1648571A /* ExerciseGuidanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE5571BE6D9A26815CE34A8A /* ExerciseGuidanceView.swift */; };
 		C8A04FDEB3C39FB283B4CFC1 /* StrengthTrendTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC4DE600EE2CFC2648B0FAE4 /* StrengthTrendTests.swift */; };
 		4D8CC3EB229F0B06DE888C52 /* CoachVoiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B394C078E30179267E4EC017 /* CoachVoiceTests.swift */; };
+		7A9BE94E2E5C157A31AD23E0 /* SlotHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B87B4BC330A3B28172CC9579 /* SlotHistoryTests.swift */; };
 		C8FF1350A4E3E04CBE82CEB6 /* Equipment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3494E9E70D3F92F8787CA5F9 /* Equipment.swift */; };
 		C9268C3E784A4320A64D1F9A /* DashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD90F6B420857ED77DFB275D /* DashboardView.swift */; };
 		C9700F677F412BDFD306AB0A /* UnitConversionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F32504DF5ECDD0A3BFC790A /* UnitConversionService.swift */; };
@@ -303,6 +305,7 @@
 		68325974245E1323C3E3FD92 /* WarmUpPlanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WarmUpPlanner.swift; sourceTree = "<group>"; };
 		6912B9ED87127594DDADBC51 /* Epley.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Epley.swift; sourceTree = "<group>"; };
 		7B9214936207791F547CD4ED /* CoachVoice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachVoice.swift; sourceTree = "<group>"; };
+		6CBDE96FA46FF69B72D87584 /* SlotHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlotHistory.swift; sourceTree = "<group>"; };
 		697E25D5F4131398D3C99263 /* WorkoutHistoryViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutHistoryViewModel.swift; sourceTree = "<group>"; };
 		6ADD0A0A9D44E7234DDD5A1A /* ForgottenSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ForgottenSessionTests.swift; sourceTree = "<group>"; };
 		718FE96393B32F4CCF38CA13 /* ProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileView.swift; sourceTree = "<group>"; };
@@ -352,6 +355,7 @@
 		BB809924CFC975774EB6B99B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		BC4DE600EE2CFC2648B0FAE4 /* StrengthTrendTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StrengthTrendTests.swift; sourceTree = "<group>"; };
 		B394C078E30179267E4EC017 /* CoachVoiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoachVoiceTests.swift; sourceTree = "<group>"; };
+		B87B4BC330A3B28172CC9579 /* SlotHistoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SlotHistoryTests.swift; sourceTree = "<group>"; };
 		BCC9BE28F185EABB9A5E4FA5 /* OnboardingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingViewModel.swift; sourceTree = "<group>"; };
 		BEBE672FA9FAACF98221CE48 /* WorkoutActivityStateBuilderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutActivityStateBuilderTests.swift; sourceTree = "<group>"; };
 		BEC725581D355303ADE6C138 /* UserProfileMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserProfileMemoryTests.swift; sourceTree = "<group>"; };
@@ -515,6 +519,7 @@
 				E210BDB2520A0AF68D9E1DD6 /* EmailValidator.swift */,
 				6912B9ED87127594DDADBC51 /* Epley.swift */,
 				7B9214936207791F547CD4ED /* CoachVoice.swift */,
+				6CBDE96FA46FF69B72D87584 /* SlotHistory.swift */,
 				84E8BAB63F18E0631F463B7F /* Formatters.swift */,
 				DB024AB47D9CF72FF23FB072 /* Haptics.swift */,
 				904AF760FBE3A9A9C9020D85 /* HoldPrescription.swift */,
@@ -736,6 +741,7 @@
 				19CC40B3CB4977949FE622C3 /* ServiceFakes.swift */,
 				BC4DE600EE2CFC2648B0FAE4 /* StrengthTrendTests.swift */,
 				B394C078E30179267E4EC017 /* CoachVoiceTests.swift */,
+				B87B4BC330A3B28172CC9579 /* SlotHistoryTests.swift */,
 				3BB0820588DD11ECDF16CBF5 /* TrackingModeTests.swift */,
 				BEC725581D355303ADE6C138 /* UserProfileMemoryTests.swift */,
 				0B18E7507C95C48772937198 /* WarmUpAndBodyweightTests.swift */,
@@ -1091,6 +1097,7 @@
 				E3618B4D0F949D923846FDE8 /* EmailValidator.swift in Sources */,
 				79F0F803C8B58CDD94548585 /* Epley.swift in Sources */,
 				83D56BE181900E507D574690 /* CoachVoice.swift in Sources */,
+				CF54F5A7BB6C2E80144943FA /* SlotHistory.swift in Sources */,
 				C8FF1350A4E3E04CBE82CEB6 /* Equipment.swift in Sources */,
 				CE0C3C23525DF4B54359C2B4 /* EquipmentPickerGrid.swift in Sources */,
 				5FE0CE1EB196036B023EA9A7 /* EquipmentView.swift in Sources */,
@@ -1216,6 +1223,7 @@
 				747EB766CFE765F8BA5955A1 /* ServiceFakes.swift in Sources */,
 				C8A04FDEB3C39FB283B4CFC1 /* StrengthTrendTests.swift in Sources */,
 				4D8CC3EB229F0B06DE888C52 /* CoachVoiceTests.swift in Sources */,
+				7A9BE94E2E5C157A31AD23E0 /* SlotHistoryTests.swift in Sources */,
 				12B80A56D1575D4E80B7F2BA /* TrackingModeTests.swift in Sources */,
 				45A2BCA14DC8F370D9C1E216 /* UserProfileMemoryTests.swift in Sources */,
 				351B04A5EBD10697392F3D83 /* WarmUpAndBodyweightTests.swift in Sources */,
@@ -1326,9 +1334,10 @@
 				CODE_SIGN_ENTITLEMENTS = LiftIQ/LiftIQ.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Hexbar;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "LiftIQ reads workouts from Apple Health to show your weekly activity.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "LiftIQ saves your completed workouts to Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Hexbar reads workouts from Apple Health to show your weekly activity.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Hexbar saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -1440,9 +1449,10 @@
 				CODE_SIGN_ENTITLEMENTS = LiftIQ/LiftIQ.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Hexbar;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "LiftIQ reads workouts from Apple Health to show your weekly activity.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "LiftIQ saves your completed workouts to Apple Health.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Hexbar reads workouts from Apple Health to show your weekly activity.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Hexbar saves your completed workouts to Apple Health.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
