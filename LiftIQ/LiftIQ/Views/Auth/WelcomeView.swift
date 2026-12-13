@@ -6,7 +6,9 @@ struct WelcomeView: View {
             VStack(spacing: 24) {
                 VStack(spacing: 8) {
                     Text("Hexbar")
-                        .font(.system(size: 48, weight: .bold, design: .rounded))
+                        .font(.hexDisplay(48, relativeTo: .largeTitle))
+                        .tracking(48 * 0.08)
+                        .accessibilityIdentifier("wordmark")
                     Text("Train Smarter. Lift Stronger.")
                         .font(.title3)
                         .foregroundStyle(.secondary)

@@ -66,7 +66,8 @@ struct ExerciseCardView: View {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(exerciseLog.exerciseName)
-                            .font(.system(.headline, design: .rounded))
+                            .font(.hexDisplay(22, relativeTo: .headline))
+                            .textCase(.uppercase)
 
                         if let exerciseDetail {
                             HStack(spacing: 8) {

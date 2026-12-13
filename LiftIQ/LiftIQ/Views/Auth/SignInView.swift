@@ -51,7 +51,7 @@ struct SignInView: View {
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .padding()
-                .background(viewModel.isFormValid ? Color.accentColor : Color.gray.opacity(0.3))
+                .background(viewModel.isFormValid ? Color.liftButtonFill : Color.gray.opacity(0.3))
                 .foregroundStyle(.white)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
             }

@@ -315,7 +315,8 @@ struct WorkoutExecutionView: View {
 
             // Workout name
             Text(viewModel.session.workoutName)
-                .font(.system(.headline, design: .rounded))
+                .font(.hexDisplay(20, relativeTo: .headline))
+                .textCase(.uppercase)
                 .lineLimit(1)
 
             Spacer()

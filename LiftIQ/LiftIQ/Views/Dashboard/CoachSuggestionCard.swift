@@ -22,7 +22,8 @@ struct CoachSuggestionCard: View {
                     .foregroundStyle(Color.accentColor)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(suggestion.title)
-                        .font(.system(.headline, design: .rounded))
+                        .font(.hexDisplay(22, relativeTo: .headline))
+                        .textCase(.uppercase)
                     Text(suggestion.detail)
                         .font(.caption)
                         .foregroundStyle(.secondary)

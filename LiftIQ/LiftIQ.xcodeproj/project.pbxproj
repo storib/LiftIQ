@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B94A323BABD27C7D001809E0 /* BarlowCondensed-OFL.txt in Resources */ = {isa = PBXBuildFile; fileRef = 97E18CCA0DFE76DD4AA38863 /* BarlowCondensed-OFL.txt */; };
+		5069EEAB1FD53BC1FF589709 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 8FE4062B0E67317D5E6BE697 /* BarlowCondensed-SemiBold.ttf */; };
+		7BFE0FF9E055B2F081EF75BA /* BarlowCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = C3B68C7A620291A23FC8FD01 /* BarlowCondensed-Bold.ttf */; };
 		026C1E94AE0D7A2819FEAAB1 /* AdaptPreviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61FB09BCCC25CBE53AA0E68E /* AdaptPreviewSheet.swift */; };
 		04EEB988ABE794F6FA54DA9B /* LoadingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6D0A795D08254815C4A6916 /* LoadingView.swift */; };
 		064FA7DEB76B64AFED51E1D0 /* Double+Extensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 304780F3675E3BC6A553B215 /* Double+Extensions.swift */; };
@@ -218,6 +221,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		97E18CCA0DFE76DD4AA38863 /* BarlowCondensed-OFL.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = BarlowCondensed-OFL.txt; sourceTree = "<group>"; };
+		8FE4062B0E67317D5E6BE697 /* BarlowCondensed-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = BarlowCondensed-SemiBold.ttf; sourceTree = "<group>"; };
+		C3B68C7A620291A23FC8FD01 /* BarlowCondensed-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = BarlowCondensed-Bold.ttf; sourceTree = "<group>"; };
 		00A7036C394D2FD6A75D02A5 /* AuthService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuthService.swift; sourceTree = "<group>"; };
 		012A871954513D6A0C03C056 /* WorkoutLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkoutLiveActivity.swift; sourceTree = "<group>"; };
 		0209D3B496F703764406C9D1 /* Exercise.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Exercise.swift; sourceTree = "<group>"; };
@@ -409,6 +415,9 @@
 			isa = PBXGroup;
 			children = (
 				B7E4564602811599567CC35F /* Assets.xcassets */,
+				C3B68C7A620291A23FC8FD01 /* BarlowCondensed-Bold.ttf */,
+				8FE4062B0E67317D5E6BE697 /* BarlowCondensed-SemiBold.ttf */,
+				97E18CCA0DFE76DD4AA38863 /* BarlowCondensed-OFL.txt */,
 				0C2921AC8CAA5FDA1014FB41 /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
@@ -1014,6 +1023,9 @@
 			files = (
 				A4EE18E8D153080C0EF7FD9A /* Assets.xcassets in Resources */,
 				29A29FE46D54642553A1EB94 /* GoogleService-Info.plist in Resources */,
+				7BFE0FF9E055B2F081EF75BA /* BarlowCondensed-Bold.ttf in Resources */,
+				5069EEAB1FD53BC1FF589709 /* BarlowCondensed-SemiBold.ttf in Resources */,
+				B94A323BABD27C7D001809E0 /* BarlowCondensed-OFL.txt in Resources */,
 				7A863FC5103A478F0BDCA749 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1319,6 +1331,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1433,6 +1446,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

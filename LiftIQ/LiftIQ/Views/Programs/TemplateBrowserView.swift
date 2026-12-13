@@ -36,6 +36,7 @@ struct TemplateBrowserView: View {
                 .buttonStyle(.plain)
             }
         }
+        .hexListBackground()
         .navigationTitle("Program Templates")
         .alert("Generate Program", isPresented: Binding(
             get: { selectedTemplate != nil },

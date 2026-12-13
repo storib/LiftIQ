@@ -27,7 +27,8 @@ struct BlockReviewCard: View {
                     .foregroundStyle(Color.liftPR)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Block \(review.blockNumber) complete")
-                        .font(.system(.headline, design: .rounded))
+                        .font(.hexDisplay(22, relativeTo: .headline))
+                        .textCase(.uppercase)
                     Text(summaryLine)
                         .font(.caption)
                         .foregroundStyle(.secondary)

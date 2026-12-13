@@ -52,6 +52,7 @@ struct AIModifySheet: View {
                     requestSections
                 }
             }
+            .hexListBackground()
             .navigationTitle("Modify with AI")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

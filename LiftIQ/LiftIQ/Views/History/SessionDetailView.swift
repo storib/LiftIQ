@@ -40,6 +40,7 @@ struct SessionDetailView: View {
                 }
             }
         }
+        .hexListBackground()
         .listStyle(.insetGrouped)
         .navigationTitle(viewModel.session.workoutName)
         .navigationBarTitleDisplayMode(.inline)
