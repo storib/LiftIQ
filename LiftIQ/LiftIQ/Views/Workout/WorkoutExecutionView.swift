@@ -188,6 +188,7 @@ struct WorkoutExecutionView: View {
                 session: viewModel.session,
                 sessionPRs: viewModel.sessionPRs,
                 milestones: viewModel.milestones,
+                coaching: viewModel.postWorkoutCoaching,
                 celebration: viewModel.celebration,
                 unitSystem: viewModel.unitSystem,
                 onSaveMoodAndNotes: { mood, notes in

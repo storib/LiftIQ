@@ -22,6 +22,11 @@ final class CoachVoiceTests: XCTestCase {
             CoachVoice.exerciseFinished(exercise: "Bench", allSetsHit: false, seed: seed),
             CoachVoice.completeHeadline(workoutName: "Upper Body", seed: seed),
             CoachVoice.workoutComplete(highlight: "Bench went up five.", nextSession: "Lower Body A is Tuesday", seed: seed),
+            CoachVoice.workoutComplete(
+                highlight: "Bench went up to **140 lb**. 2 more lifts moved up too.",
+                nextSession: CoachVoice.nextUp(day: "Lower", increases: 3, seed: seed),
+                seed: seed
+            ),
             CoachVoice.finishedEarly(setsDone: 4, seed: seed),
             CoachVoice.finishedEarly(setsDone: 1, seed: seed),
             CoachVoice.sessionRanLong(),

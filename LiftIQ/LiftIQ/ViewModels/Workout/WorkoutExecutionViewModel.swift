@@ -187,6 +187,11 @@ final class WorkoutExecutionViewModel: Identifiable {
     /// summary never waits on the network. Empty on any fetch failure.
     var milestones: [Milestone] = []
 
+    /// Next time per lift and the next plan day, for the workout-complete
+    /// screen. Loaded after completion like `milestones`; nil without a plan
+    /// or on a fetch failure (the screen just leaves the sections out).
+    var postWorkoutCoaching: PostWorkoutCoaching?
+
     // Session-scoped cache of each exercise's existing PRs so completing a
     // set doesn't re-query Firestore on every checkmark tap.
     private var prCache: [String: [PersonalRecord]] = [:]
@@ -1613,7 +1618,9 @@ final class WorkoutExecutionViewModel: Identifiable {
             sessionReminder.cancel()
             endLiveActivity()
             showingSummary = true
-            await loadMilestones()
+            async let milestonesLoaded: Void = loadMilestones()
+            async let coachingLoaded: Void = loadPostWorkoutCoaching()
+            _ = await (milestonesLoaded, coachingLoaded)
             betaEvents.log("session_finished", [
                 "durationSeconds": session.durationSeconds,
                 "completedSets": completedSetsCount,
@@ -1674,6 +1681,56 @@ final class WorkoutExecutionViewModel: Identifiable {
             completedSessionDates: allDates,
             weeklyTarget: target,
             now: completedAt
+        )
+    }
+
+    /// Runs Today's own suggestion pass over completed sessions with this
+    /// one included, so "next time" and the Up next preview show exactly the
+    /// numbers Today and the workout screen will.
+    func loadPostWorkoutCoaching() async {
+        guard let plan = planForAIModification, session.planId == plan.id,
+              let completedAt = session.completedAt else { return }
+        let since = Calendar.current.date(
+            byAdding: .weekOfYear, value: -Milestones.streakWindowWeeks, to: completedAt
+        ) ?? .distantPast
+        let fetched: [WorkoutSession]
+        do {
+            fetched = try await workoutService.completedSessions(userId: userId, since: min(since, plan.effectiveBlockStart))
+        } catch {
+            // The sections just stay out; worth seeing in telemetry.
+            betaEvents.log("post_workout_coaching_failed")
+            return
+        }
+        // The just-saved session may not be in the fetch yet (eventual
+        // read-after-write); use the in-memory copy either way.
+        let sessions = fetched.filter { $0.id != session.id } + [session]
+
+        var catalog = exerciseDetails
+        for planned in plan.workouts.flatMap({ $0.exerciseGroups.flatMap(\.exercises) }) where catalog[planned.exerciseId] == nil {
+            if let info = exerciseService.getExercise(id: planned.exerciseId) {
+                catalog[planned.exerciseId] = info
+            }
+        }
+        var names: [String: String] = [:]
+        for log in sessions.flatMap(\.exerciseLogs) where names[log.exerciseId] == nil {
+            names[log.exerciseId] = log.exerciseName
+        }
+        let suggestions = DashboardViewModel.currentSuggestions(
+            plan: plan, sessions: sessions, progressionService: progressionService,
+            exercises: catalog, increments: weightIncrements,
+            // Today and the workout screen pass a date, which is what turns a
+            // lift back after weeks away into a hold (`.returning`).
+            now: completedAt
+        )
+        postWorkoutCoaching = PostWorkoutCoaching.make(
+            session: session,
+            plan: plan,
+            suggestions: suggestions,
+            nextDay: DashboardViewModel.nextWorkout(plan: plan, sessions: sessions),
+            isDeload: BlockProgress.compute(plan: plan, sessions: sessions).isDeloadWeek(plan.deloadWeek),
+            exercises: catalog,
+            names: names,
+            incrementKg: { [weightIncrements] id in weightIncrements.increment(for: catalog[id]) }
         )
     }
 

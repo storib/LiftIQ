@@ -2,7 +2,9 @@ import SwiftUI
 
 /// The workout-complete celebration (Hexbar spec, "Workout complete"),
 /// followed by the recap: records, milestones, the per-exercise breakdown,
-/// "How hard was it?", notes and Done.
+/// "How hard was it?", notes and Done. Between them, the look ahead: what
+/// today's sets mean for each lift next time, and the next plan day
+/// (`PostWorkoutCoaching`, the same numbers Today will show).
 ///
 /// A full finish (every working set done) gets WORKOUT COMPLETE, a
 /// per-workout headline, Earned today and a success haptic. Finishing early
@@ -13,6 +15,8 @@ struct WorkoutSummaryView: View {
     let sessionPRs: [PersonalRecord]
     /// Arrives asynchronously after the cover is up; the section animates in.
     var milestones: [Milestone] = []
+    /// Also arrives after the cover is up; nil leaves both sections out.
+    var coaching: PostWorkoutCoaching? = nil
     let celebration: WorkoutCelebration
     let unitSystem: UnitSystem
     let onSaveMoodAndNotes: (Int?, String?) -> Void
@@ -69,6 +73,16 @@ struct WorkoutSummaryView: View {
                             recordsSection
                         }
 
+                        if let coaching, !coaching.nextTime.isEmpty || coaching.todayNotCounted {
+                            nextTimeSection(coaching)
+                                .transition(.opacity)
+                        }
+
+                        if let next = coaching?.nextSession {
+                            nextSessionSection(next)
+                                .transition(.opacity)
+                        }
+
                         exerciseBreakdown
 
                         moodSection
@@ -88,6 +102,7 @@ struct WorkoutSummaryView: View {
         }
         .interactiveDismissDisabled()
         .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.35), value: milestones)
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.35), value: coaching)
         .onChange(of: milestones) { _, new in
             if !new.isEmpty { Haptics.success() }
         }
@@ -167,9 +182,106 @@ struct WorkoutSummaryView: View {
 
     private var coachBlock: some View {
         CoachBlock(
-            headline: celebration.isFullFinish ? "That's the work." : "Still counts.",
-            message: celebration.coachLine(prs: sessionPRs, unit: unitSystem, seed: session.id)
+            headline: celebration.isFullFinish ? "Good work today." : "Still counts.",
+            message: celebration.coachLine(
+                prs: sessionPRs, unit: unitSystem, seed: session.id,
+                nextUpIncreases: nextUpIncreases
+            )
         )
+    }
+
+    /// Lifts going up on the next day, when the preview is for the day the
+    /// coach names.
+    private var nextUpIncreases: Int {
+        guard let next = coaching?.nextSession, next.name == celebration.nextWorkoutName else { return 0 }
+        return next.increaseCount
+    }
+
+    // MARK: - Next time
+
+    private func nextTimeSection(_ coaching: PostWorkoutCoaching) -> some View {
+        let lifts = coaching.nextTime
+        return VStack(alignment: .leading, spacing: 0) {
+            SectionLabel("Next time")
+                .padding(.bottom, LiftLayout.space4)
+            if lifts.isEmpty && coaching.todayNotCounted {
+                Text(PostWorkoutCoaching.notCountedLine)
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftText)
+                    .padding(.vertical, LiftLayout.space12)
+            }
+            ForEach(lifts) { lift in
+                HexListRow(
+                    title: lift.exerciseName,
+                    detail: lift.detail(unit: unitSystem),
+                    showsHairline: lift.id != lifts.last?.id
+                ) {
+                    targetView(lift.target)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func targetView(_ target: PostWorkoutCoaching.Target) -> some View {
+        switch target {
+        case .weight(let kg, let isUp):
+            weightView(kg: kg, isUp: isUp)
+        case .reps(let reps):
+            Text("\(reps) reps")
+                .hexStyle(.numeralM)
+                .foregroundStyle(Color.liftText)
+        case .seconds(let seconds):
+            Text(Formatters.holdString(from: seconds))
+                .hexStyle(.numeralM)
+                .foregroundStyle(Color.liftText)
+        }
+    }
+
+    /// Accent with an up arrow when it goes up, as on Today.
+    private func weightView(kg: Double, isUp: Bool) -> some View {
+        HStack(spacing: LiftLayout.space4) {
+            if isUp {
+                Image(systemName: "arrow.up")
+                    .font(.system(.footnote, weight: .bold))
+                    .accessibilityLabel("Goes up")
+            }
+            Text(kg.asWeight(unit: unitSystem))
+                .hexStyle(.numeralM)
+        }
+        .foregroundStyle(isUp ? Color.liftAccent : Color.liftText)
+    }
+
+    // MARK: - Up next
+
+    private func nextSessionSection(_ next: PostWorkoutCoaching.NextSession) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel("Up next")
+                .padding(.bottom, LiftLayout.space4)
+            Text(next.name)
+                .hexStyle(.displayM)
+                .foregroundStyle(Color.liftText)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+            Text(next.summaryLine)
+                .hexStyle(.secondary)
+                .foregroundStyle(Color.liftTextMuted)
+                .padding(.bottom, LiftLayout.space4)
+            ForEach(Array(next.lifts.enumerated()), id: \.element.id) { index, lift in
+                HexListRow(
+                    number: "\(index + 1)",
+                    title: lift.exerciseName,
+                    detail: lift.setsAndReps,
+                    showsHairline: index < next.lifts.count - 1
+                ) {
+                    if let kg = lift.weightKg {
+                        weightView(kg: kg, isUp: lift.isIncrease)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
     }
 
     // MARK: - Milestones
