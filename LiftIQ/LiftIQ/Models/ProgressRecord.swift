@@ -10,4 +10,8 @@ struct ProgressRecord: Codable, Identifiable, Hashable {
     var bestSetReps: Int
     var totalVolume: Double
     var totalSets: Int
+    /// The session the server built this record from (record ids are
+    /// `sessionId_exerciseId`). Optional-and-last; lets the client keep
+    /// readiness-adjusted sessions out of strength trends.
+    var sessionId: String? = nil
 }

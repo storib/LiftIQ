@@ -13,6 +13,9 @@ struct ProgressDashboardView: View {
     @State private var progressRecords: [ProgressRecord] = []
     @State private var isLoadingRecords = false
     @State private var overview: ProgressOverview?
+    /// Readiness-adjusted sessions in the overview window: their records
+    /// stay on the charts but never feed a strength trend.
+    @State private var easySessionIds: Set<String> = []
 
     private var unitSystem: UnitSystem {
         dependencies.authService.currentUser?.profile.unitSystem ?? .imperial
@@ -446,7 +449,9 @@ struct ProgressDashboardView: View {
     /// windows of formula e1RM are pure noise.
     private var strengthTrend: StrengthTrend? {
         let cutoff = Calendar.current.date(byAdding: .day, value: -182, to: Date()) ?? .distantPast
-        let recent = chronologicalRecords.filter { $0.date >= cutoff }
+        let recent = chronologicalRecords.filter { record in
+            record.date >= cutoff && !(record.sessionId.map(easySessionIds.contains) ?? false)
+        }
         return StrengthTrend.fit(dates: recent.map(\.date), e1RMs: recent.map(\.estimated1RM))
     }
 
@@ -567,9 +572,13 @@ struct ProgressDashboardView: View {
         // last successful overview. Session dates (not just weighted records)
         // feed training-day counts so bodyweight-only days aren't dropped.
         let cutoff = Calendar.current.date(byAdding: .day, value: -ProgressOverview.windowDays, to: Date()) ?? .distantPast
-        let sessionDates = (try? await dependencies.workoutService.completedSessionDates(userId: userId, since: cutoff)) ?? []
+        let sessions = (try? await dependencies.workoutService.completedSessions(userId: userId, since: cutoff)) ?? []
+        let easy = Set(sessions.filter(\.isReadinessAdjusted).map(\.id))
+        easySessionIds = easy
         if let all = try? await dependencies.progressService.getAllProgressRecords(userId: userId, since: cutoff) {
-            overview = ProgressOverview.compute(records: all, sessionDates: sessionDates)
+            overview = ProgressOverview.compute(
+                records: all, sessionDates: sessions.map(\.startedAt), easySessionIds: easy
+            )
         }
         isLoading = false
     }

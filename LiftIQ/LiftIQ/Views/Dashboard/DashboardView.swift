@@ -58,13 +58,34 @@ struct DashboardView: View {
         workoutExecutionVM = vm
     }
 
+    /// The catalog and rest settings the adapt engines read, for re-applying
+    /// a readiness check-in under a replaced adaptation.
+    private var adaptContext: WorkoutAdapter.Context {
+        let profile = dependencies.authService.currentUser?.profile
+        return WorkoutAdapter.Context(
+            exercises: Dictionary(dependencies.exerciseService.exercises.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
+            preferences: profile?.exercisePreferences ?? [:],
+            userRestOverride: profile?.defaultRestSeconds,
+            defaultRestSeconds: profile?.effectiveDefaultRestSeconds ?? 60
+        )
+    }
+
     private func adaptedSummary(_ adapted: AdaptedWorkout) -> String {
         let count = adapted.changes.count
         let changes = "\(count) change\(count == 1 ? "" : "s")"
+        if adapted.record.kind != .readiness, let level = adapted.record.readiness?.level, level > .ready {
+            // Stacked on a readiness check-in: say so, the load rules still apply.
+            let base = adapted.record.kind == .shortOnTime ? "~\(adapted.minutesAfter) min" : "adjusted"
+            return "\(level == .rough ? "Rough" : "Easy") day · \(base) · \(changes)"
+        }
         switch adapted.record.kind {
         case .shortOnTime: return "Adjusted to ~\(adapted.minutesAfter) min · \(changes)"
         case .equipmentBusy: return "Adjusted for busy equipment · \(changes)"
         case .differentGym: return "Adjusted for a different gym · \(changes)"
+        case .readiness:
+            return adapted.record.readiness?.level == .rough
+                ? "Rough day · lighter, \(changes)"
+                : "Easy day · no increases, \(changes)"
         }
     }
 
@@ -232,13 +253,13 @@ struct DashboardView: View {
             adjustSheet
         }
         .sheet(item: $adaptRequest) { kind in
-            if let template = viewModel.todayWorkout,
+            if let base = viewModel.adaptationBase(for: kind, context: adaptContext),
                let profile = dependencies.authService.currentUser?.profile,
                let userId = dependencies.authService.currentUserId {
                 AdaptPreviewSheet(
                     viewModel: AdaptWorkoutViewModel(
                         kind: kind,
-                        template: template,
+                        template: base.template,
                         profile: profile,
                         userId: userId,
                         exerciseService: dependencies.exerciseService,
@@ -247,7 +268,8 @@ struct DashboardView: View {
                         memory: dependencies.memoryService,
                         betaEvents: dependencies.betaEvents
                     ),
-                    onAccept: { adapted in viewModel.adaptedWorkout = adapted }
+                    buildsOnEarlier: base.stacksOn != nil,
+                    onAccept: { adapted in viewModel.acceptAdaptation(adapted, stackedOn: base.stacksOn) }
                 )
                 .environment(dependencies)
             }
@@ -450,6 +472,22 @@ struct DashboardView: View {
                     }
                 )
             }
+        case .roughDays(let count):
+            CoachBlock(
+                headline: "\(count) rough days in two weeks.",
+                message: "That's a pattern, not a bad day. A lighter week, an earlier night or a shorter program might pay off more than grinding through."
+            ) {
+                HStack {
+                    Button("Got it") {
+                        dependencies.betaEvents.log("rough_days_nudge", ["action": "dismiss", "count": count])
+                        if let userId = dependencies.authService.currentUserId {
+                            viewModel.dismissRoughDays(userId: userId)
+                        }
+                    }
+                    .buttonStyle(.quietAction)
+                    Spacer(minLength: 0)
+                }
+            }
         case .weeklyCheckIn:
             WeeklyCheckInCard(viewModel: weeklyCheckIn)
         case .progressionChange(let change):
@@ -531,7 +569,7 @@ struct DashboardView: View {
     /// up is in accent with an up arrow.
     private func exerciseList(_ workout: WorkoutTemplate) -> some View {
         let planned = workout.exerciseGroups.flatMap(\.exercises)
-        let weights = TodayPlan.suggestedWeights(in: viewModel.slotSuggestions, dayId: workout.id)
+        let weights = TodayPlan.suggestedWeights(in: viewModel.todaysSlotSuggestions, dayId: workout.id)
         let increased = Set(viewModel.todaysIncreases.map(\.planned.id))
         // In a deload week todaysIncreases is empty, so nothing is arrowed.
         return VStack(spacing: 0) {
@@ -580,6 +618,8 @@ struct DashboardView: View {
                                 detail: "Swap in something that works the same muscles") { pickAdapt(.equipmentBusy) }
                     HexSheetRow(title: "Somewhere else", systemImage: "mappin.and.ellipse",
                                 detail: "Fit today to another gym's equipment") { pickAdapt(.differentGym) }
+                    HexSheetRow(title: "Feeling beat up", systemImage: "battery.25percent",
+                                detail: "Three quick questions, then an easier day") { pickAdapt(.readiness) }
                 }
                 if let plan, plan.workouts.count > 1 {
                     SectionLabel("Change day")

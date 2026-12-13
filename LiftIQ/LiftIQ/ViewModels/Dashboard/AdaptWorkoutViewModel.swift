@@ -14,6 +14,7 @@ final class AdaptWorkoutViewModel {
         case pickBusyExercise
         case pickCandidate(exerciseId: String)
         case pickSetup
+        case checkIn
         case needsConsent
         case loadingAI
         case preview
@@ -29,6 +30,11 @@ final class AdaptWorkoutViewModel {
     private(set) var result: AdaptedWorkout?
     private(set) var candidates: [WorkoutAdapter.SwapCandidate] = []
     private(set) var isPreparing = false
+
+    /// The three readiness answers; nil until tapped.
+    var sleep: ReadinessAnswer?
+    var soreness: ReadinessAnswer?
+    var energy: ReadinessAnswer?
 
     /// Slots the deterministic gym swap couldn't cover; the AI or a drop
     /// resolves them.
@@ -81,6 +87,7 @@ final class AdaptWorkoutViewModel {
         case .shortOnTime: step = .pickMinutes
         case .equipmentBusy: step = .pickBusyExercise
         case .differentGym: step = .pickSetup
+        case .readiness: step = .checkIn
         }
     }
 
@@ -122,6 +129,26 @@ final class AdaptWorkoutViewModel {
         UserDefaults.standard.set(targetMinutes, forKey: Self.lastMinutesKey)
         result = WorkoutAdapter.shortOnTime(template, targetMinutes: targetMinutes, context: context)
         step = .preview
+    }
+
+    // MARK: - Readiness
+
+    /// All three answered.
+    var checkIn: ReadinessCheckIn? {
+        guard let sleep, let soreness, let energy else { return nil }
+        return ReadinessCheckIn(sleep: sleep, soreness: soreness, energy: energy)
+    }
+
+    func applyCheckIn() {
+        guard let checkIn else { return }
+        result = Readiness.adapt(template, checkIn: checkIn, context: context)
+        step = .preview
+    }
+
+    /// Back from the preview to change an answer.
+    func editCheckIn() {
+        result = nil
+        step = .checkIn
     }
 
     // MARK: - Equipment busy
@@ -223,6 +250,7 @@ final class AdaptWorkoutViewModel {
             case .shortOnTime: step = .pickMinutes
             case .equipmentBusy: step = .pickBusyExercise
             case .differentGym: step = .pickSetup
+            case .readiness: step = .checkIn
             }
         }
     }
@@ -236,6 +264,7 @@ final class AdaptWorkoutViewModel {
         betaEvents.log("adapt_chosen", [
             "kind": kind.rawValue, "accepted": true, "changesCount": result.changes.count,
             "usedAI": result.record.usedAI, "targetMinutes": result.record.targetMinutes ?? -1,
+            "readinessRough": result.record.readiness?.roughCount ?? -1,
         ])
         if kind == .equipmentBusy,
            let change = result.changes.first(where: { $0.kind == .swappedExercise }),

@@ -6,6 +6,8 @@ struct AdaptPreviewSheet: View {
     @Environment(AppDependencies.self) private var dependencies
     @Environment(\.dismiss) private var dismiss
     @Bindable var viewModel: AdaptWorkoutViewModel
+    /// Today already carries an accepted adjustment and this one stacks on it.
+    var buildsOnEarlier = false
     let onAccept: (AdaptedWorkout) -> Void
 
     @State private var showingConsent = false
@@ -20,6 +22,7 @@ struct AdaptPreviewSheet: View {
                 case .pickBusyExercise: busyExerciseSection
                 case .pickCandidate(let exerciseId): candidateSection(exerciseId)
                 case .pickSetup: setupSection
+                case .checkIn: checkInSection
                 case .needsConsent: consentSection
                 case .loadingAI: loadingSection
                 case .preview: previewSections
@@ -56,6 +59,7 @@ struct AdaptPreviewSheet: View {
         case .shortOnTime: return "Short on time"
         case .equipmentBusy: return "Equipment is busy"
         case .differentGym: return "Somewhere else"
+        case .readiness: return "Feeling beat up"
         }
     }
 
@@ -156,6 +160,39 @@ struct AdaptPreviewSheet: View {
         }
     }
 
+    private var checkInSection: some View {
+        Section {
+            answerRow("Sleep", selection: $viewModel.sleep)
+            answerRow("Body", selection: $viewModel.soreness)
+            answerRow("Energy", selection: $viewModel.energy)
+            Button {
+                viewModel.applyCheckIn()
+            } label: {
+                Text("See today's workout").font(.headline).frame(maxWidth: .infinity)
+            }
+            .disabled(viewModel.checkIn == nil)
+        } header: {
+            Text("Honest answers only")
+        } footer: {
+            Text("One Rough: nothing goes up and each exercise loses a set. Two or more: weights about \(Readiness.roughLoadPercent)% lighter and the extras go too. Your first lift always stays.")
+        }
+    }
+
+    private func answerRow(_ title: String, selection: Binding<ReadinessAnswer?>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Picker(title, selection: selection) {
+                ForEach(ReadinessAnswer.allCases) { answer in
+                    Text(answer.label).tag(Optional(answer))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .padding(.vertical, 4)
+    }
+
     private var consentSection: some View {
         Section {
             Text("\(viewModel.unresolved.count) exercise\(viewModel.unresolved.count == 1 ? " has" : "s have") no match in this gym's equipment. Claude can pick replacements, or they can be left out.")
@@ -209,7 +246,11 @@ struct AdaptPreviewSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                if result.changes.isEmpty {
+                if let level = result.record.readiness?.level {
+                    Text(readinessLine(level))
+                        .font(.subheadline)
+                        .foregroundStyle(level == .ready ? Color.liftTextMuted : Color.liftText)
+                } else if result.changes.isEmpty {
                     Text("Already fits — nothing to change.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -251,14 +292,40 @@ struct AdaptPreviewSheet: View {
                 } label: {
                     Text("Use this workout").font(.headline).frame(maxWidth: .infinity)
                 }
-                .disabled(result.changes.isEmpty || !result.isUsable)
+                .disabled(!canAccept(result))
+                if result.record.kind == .readiness {
+                    Button("Change answers") { viewModel.editCheckIn() }
+                        .frame(maxWidth: .infinity)
+                }
             } footer: {
-                Text("Only today's session changes. Your saved plan stays as it is.")
+                if buildsOnEarlier {
+                    Text("Goes on top of today's earlier adjustment. Only today changes.")
+                } else if result.record.kind == .readiness {
+                    Text("Only today changes. Next time's weights come from your last normal session, so an easy day can't set you back.")
+                } else {
+                    Text("Only today's session changes. Your saved plan stays as it is.")
+                }
             }
         }
     }
 
     // MARK: - Helpers
+
+    /// A readiness adjustment caps load even when no set or exercise moved
+    /// (everything already at two sets), so it is acceptable without changes.
+    private func canAccept(_ result: AdaptedWorkout) -> Bool {
+        guard result.isUsable else { return false }
+        if let level = result.record.readiness?.level { return level > .ready }
+        return !result.changes.isEmpty
+    }
+
+    private func readinessLine(_ level: ReadinessLevel) -> String {
+        switch level {
+        case .ready: return "Sounds like a normal day. Run it as planned."
+        case .easier: return "Nothing goes up today. Same weights as last time, one set fewer."
+        case .rough: return "Top weights about \(Readiness.roughLoadPercent)% lighter, nothing goes up, and the extras sit this one out."
+        }
+    }
 
     private func headline(for change: WorkoutChange) -> String {
         switch change.kind {
