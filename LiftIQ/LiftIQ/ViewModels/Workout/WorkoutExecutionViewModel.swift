@@ -43,6 +43,9 @@ final class WorkoutExecutionViewModel: Identifiable {
 
     var session: WorkoutSession
     var exerciseDetails: [String: Exercise] = [:]
+    /// Keyed by `historyKey(for:)` (the log's plan slot, else its exercise),
+    /// so the same lift in two slots of one session keeps two histories and
+    /// two suggestions. Read through `previousLog(for:)` / `suggestion(for:)`.
     var previousLogs: [String: ExerciseLog] = [:]
     var progressionSuggestions: [String: ProgressionSuggestion] = [:]
 
@@ -246,16 +249,60 @@ final class WorkoutExecutionViewModel: Identifiable {
 
     // MARK: - Progression history
 
-    /// The latest outside-plan log per exerciseId, for exercises whose slot
-    /// has no history of its own (first session of a new program). Display
+    /// The latest outside-plan log per `historyKey(for:)`, for slots that
+    /// have no history of their own (first session of a new program). Display
     /// only ("last time on your previous program"): never progression input
     /// or a pre-filled weight, since the old program may have run the lift at
     /// a different rep range.
     var referenceLogs: [String: ExerciseLog] = [:]
 
-    /// Recent history for `logs`, keyed by exerciseId, each exercise read
-    /// only from the plan slot it fills (`SlotHistory`). Also refreshes
-    /// `referenceLogs` for those exercises. The plan comes from the
+    /// The key progression state is stored under for one log: its plan slot
+    /// (`plannedExerciseId`, which survives a mid-workout swap), else its
+    /// exercise. Matches `SlotHistory.Slot.key`. A bench top set and a bench
+    /// back-off in one session are two slots, so two keys.
+    func historyKey(for log: ExerciseLog) -> String {
+        log.plannedExerciseId ?? log.exerciseId
+    }
+
+    func previousLog(for log: ExerciseLog) -> ExerciseLog? {
+        previousLogs[historyKey(for: log)]
+    }
+
+    func suggestion(for log: ExerciseLog) -> ProgressionSuggestion? {
+        progressionSuggestions[historyKey(for: log)]
+    }
+
+    func referenceLog(for log: ExerciseLog) -> ExerciseLog? {
+        referenceLogs[historyKey(for: log)]
+    }
+
+    func previousLog(forLogAt index: Int) -> ExerciseLog? {
+        session.exerciseLogs.indices.contains(index) ? previousLog(for: session.exerciseLogs[index]) : nil
+    }
+
+    func suggestion(forLogAt index: Int) -> ProgressionSuggestion? {
+        session.exerciseLogs.indices.contains(index) ? suggestion(for: session.exerciseLogs[index]) : nil
+    }
+
+    func referenceLog(forLogAt index: Int) -> ExerciseLog? {
+        session.exerciseLogs.indices.contains(index) ? referenceLog(for: session.exerciseLogs[index]) : nil
+    }
+
+    /// The previous log per exerciseId (first slot wins), for slot-free
+    /// consumers such as swap-candidate ranking.
+    private var previousLogsByExerciseId: [String: ExerciseLog] {
+        var result: [String: ExerciseLog] = [:]
+        for log in session.exerciseLogs where result[log.exerciseId] == nil {
+            if let previous = previousLog(for: log) {
+                result[log.exerciseId] = previous
+            }
+        }
+        return result
+    }
+
+    /// Recent history for `logs`, keyed by `historyKey(for:)`, each slot read
+    /// only from its own plan slot (`SlotHistory`). Also refreshes
+    /// `referenceLogs` for those slots. The plan comes from the
     /// in-session copy when there is one; a plan that isn't loaded yet is
     /// fetched once. Without a plan every log is slot-free and this is the
     /// plain per-exercise history.
@@ -278,7 +325,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             limit: 5
         )
         for slot in slots {
-            referenceLogs[slot.exerciseId] = lookups[slot.exerciseId]?.reference
+            referenceLogs[slot.key] = lookups[slot.key]?.reference
         }
         return lookups.mapValues(\.logs)
     }
@@ -446,17 +493,21 @@ final class WorkoutExecutionViewModel: Identifiable {
             // per-exercise query would re-download the same documents).
             // History is per plan slot, the same matching Today uses, so a
             // volume day is never graded on the heavy day's sets.
-            let recentLogsByExerciseId = (try? await slotHistory(for: session.exerciseLogs)) ?? [:]
-            for (exerciseId, recent) in recentLogsByExerciseId {
+            let recentLogsBySlot = (try? await slotHistory(for: session.exerciseLogs)) ?? [:]
+            for (key, recent) in recentLogsBySlot {
                 if let mostRecent = recent.first {
-                    previousLogs[exerciseId] = mostRecent
+                    previousLogs[key] = mostRecent
                 }
             }
 
-            computeSuggestions(recentLogs: recentLogsByExerciseId)
-            for (exerciseId, suggestion) in progressionSuggestions {
+            computeSuggestions(recentLogs: recentLogsBySlot)
+            var loggedKeys: Set<String> = []
+            for log in session.exerciseLogs {
+                let key = historyKey(for: log)
+                guard loggedKeys.insert(key).inserted,
+                      let suggestion = progressionSuggestions[key] else { continue }
                 betaEvents.log("suggestion_pill_shown", [
-                    "exerciseId": exerciseId,
+                    "exerciseId": log.exerciseId,
                     "reason": suggestion.reason.analyticsName,
                 ])
             }
@@ -697,7 +748,7 @@ final class WorkoutExecutionViewModel: Identifiable {
                 "exerciseId": exerciseId,
                 "suggestedKg": UnitConversionService.convertToKg(ghostWeight, from: unitSystem),
                 "enteredKg": UnitConversionService.convertToKg(weightDisplay, from: unitSystem),
-                "reason": progressionSuggestions[exerciseId]?.reason.analyticsName ?? "none",
+                "reason": suggestion(for: session.exerciseLogs[exerciseLogIndex])?.reason.analyticsName ?? "none",
             ])
         }
         if let suggested = suggestedSetInputs[setId] {
@@ -995,7 +1046,7 @@ final class WorkoutExecutionViewModel: Identifiable {
 
     func requestSwap(exerciseLogIndex: Int) {
         swapTargetExerciseLogIndex = exerciseLogIndex
-        swapCandidates = computeSwapCandidates(exerciseLogIndex: exerciseLogIndex, lastLogs: previousLogs)
+        swapCandidates = computeSwapCandidates(exerciseLogIndex: exerciseLogIndex, lastLogs: previousLogsByExerciseId)
         showingExerciseSwap = true
         let candidateIds = Set(swapCandidates.map(\.id))
         guard !candidateIds.isEmpty else { return }
@@ -1004,7 +1055,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             let recent = (try? await workoutService.getRecentExerciseLogs(
                 userId: userId, exerciseIds: candidateIds, excludingSessionId: session.id, limit: 1
             )) ?? [:]
-            var lastLogs = previousLogs
+            var lastLogs = previousLogsByExerciseId
             for (id, logs) in recent { if let first = logs.first { lastLogs[id] = first } }
             // Only re-rank if the sheet is still for the same exercise.
             guard swapTargetExerciseLogIndex == exerciseLogIndex else { return }
@@ -1076,26 +1127,37 @@ final class WorkoutExecutionViewModel: Identifiable {
         // ramp behind; all the sets were just reset, so none are completed.
         pruneUnloadedWarmUps()
 
-        previousLogs.removeValue(forKey: oldExerciseId)
-        progressionSuggestions.removeValue(forKey: oldExerciseId)
-        referenceLogs.removeValue(forKey: oldExerciseId)
+        // Only this slot's state goes: another slot of the old exercise keeps
+        // its own history. A slot-less log's key was the old exerciseId.
+        let swappedLog = session.exerciseLogs[index]
+        var staleKeys: Set<String> = [historyKey(for: swappedLog)]
+        if swappedLog.plannedExerciseId == nil,
+           !session.exerciseLogs.contains(where: { historyKey(for: $0) == oldExerciseId }) {
+            staleKeys.insert(oldExerciseId)
+        }
+        for key in staleKeys {
+            previousLogs.removeValue(forKey: key)
+            progressionSuggestions.removeValue(forKey: key)
+            referenceLogs.removeValue(forKey: key)
+        }
         do {
             // The swapped-in exercise keeps the slot, so its history is
             // what it did in this slot before, else outside the plan.
-            let recentByExercise = try await slotHistory(for: [session.exerciseLogs[index]])
-            let recent = recentByExercise[newExercise.id] ?? []
+            let key = historyKey(for: swappedLog)
+            let recentBySlot = try await slotHistory(for: [swappedLog])
+            let recent = recentBySlot[key] ?? []
             if let mostRecent = recent.first {
-                previousLogs[newExercise.id] = mostRecent
+                previousLogs[key] = mostRecent
             }
-            // Recompute the suggestion for just the new exerciseId
-            if let planned = plannedExercise(for: newExercise.id), !recent.isEmpty,
+            // Recompute the suggestion for just this slot
+            if let planned = plannedExercise(for: swappedLog), !recent.isEmpty,
                let suggestion = progressionService.suggest(
                    for: planned,
                    previousLogs: recent,
                    exerciseInfo: exerciseDetails[newExercise.id],
                    increments: weightIncrements
                ) {
-                progressionSuggestions[newExercise.id] = suggestion
+                progressionSuggestions[key] = suggestion
             }
         } catch {}
 
@@ -1220,11 +1282,13 @@ final class WorkoutExecutionViewModel: Identifiable {
             session.exerciseLogs[logIndex].groupType = templateGroups[gi].groupType
         }
 
-        // Only forget history/suggestions when no surviving log still uses
-        // the same exercise.
-        if !session.exerciseLogs.contains(where: { $0.exerciseId == removed.exerciseId }) {
-            previousLogs.removeValue(forKey: removed.exerciseId)
-            progressionSuggestions.removeValue(forKey: removed.exerciseId)
+        // Only forget history/suggestions when no surviving log shares the
+        // removed log's key (a slot-less duplicate of the same exercise).
+        let removedKey = historyKey(for: removed)
+        if !session.exerciseLogs.contains(where: { historyKey(for: $0) == removedKey }) {
+            previousLogs.removeValue(forKey: removedKey)
+            progressionSuggestions.removeValue(forKey: removedKey)
+            referenceLogs.removeValue(forKey: removedKey)
         }
 
         // Indices captured before the removal are stale now.
@@ -1377,20 +1441,23 @@ final class WorkoutExecutionViewModel: Identifiable {
         // The modified rep ranges may change progression advice even for a
         // retained exercise. One bounded session query refreshes every active
         // exercise and also clears state belonging to removed exercises.
-        let activeExerciseIds = Set(fresh.exerciseLogs.map(\.exerciseId))
-        previousLogs = previousLogs.filter { activeExerciseIds.contains($0.key) }
+        // Kept logs were re-pointed at the modified template's slots, so
+        // their keys are the fresh logs' keys.
+        let activeKeys = Set(fresh.exerciseLogs.map { historyKey(for: $0) })
+        previousLogs = previousLogs.filter { activeKeys.contains($0.key) }
+        referenceLogs = referenceLogs.filter { activeKeys.contains($0.key) }
         progressionSuggestions.removeAll()
-        if !activeExerciseIds.isEmpty {
+        if !activeKeys.isEmpty {
             do {
-                let recentByExercise = try await slotHistory(for: session.exerciseLogs)
-                for exerciseId in activeExerciseIds {
-                    if let mostRecent = recentByExercise[exerciseId]?.first {
-                        previousLogs[exerciseId] = mostRecent
+                let recentBySlot = try await slotHistory(for: session.exerciseLogs)
+                for key in activeKeys {
+                    if let mostRecent = recentBySlot[key]?.first {
+                        previousLogs[key] = mostRecent
                     } else {
-                        previousLogs.removeValue(forKey: exerciseId)
+                        previousLogs.removeValue(forKey: key)
                     }
                 }
-                computeSuggestions(recentLogs: recentByExercise)
+                computeSuggestions(recentLogs: recentBySlot)
             } catch {
                 // History and progression are best effort; the workout edit
                 // and the user's existing inputs still apply without them.
@@ -1676,26 +1743,31 @@ final class WorkoutExecutionViewModel: Identifiable {
         }
     }
 
-    /// Pure helper: given recent logs per exerciseId, populate
-    /// `progressionSuggestions` by routing each through `ProgressionService`.
+    /// Pure helper: given recent logs per `historyKey(for:)`, populate
+    /// `progressionSuggestions` by routing each slot through
+    /// `ProgressionService` with that slot's own prescription.
     /// Exposed (not private) so tests can drive it directly without async I/O.
     func computeSuggestions(recentLogs: [String: [ExerciseLog]]) {
         progressionSuggestions.removeAll()
-        let seenExerciseIds = Set(session.exerciseLogs.map(\.exerciseId))
-        for exerciseId in seenExerciseIds {
-            guard let logs = recentLogs[exerciseId], !logs.isEmpty,
-                  let planned = plannedExercise(for: exerciseId) else { continue }
+        for log in session.exerciseLogs {
+            let key = historyKey(for: log)
+            guard progressionSuggestions[key] == nil,
+                  let logs = recentLogs[key], !logs.isEmpty,
+                  let planned = plannedExercise(for: log) else { continue }
             if let suggestion = progressionService.suggest(
                 for: planned,
                 previousLogs: logs,
-                exerciseInfo: exerciseDetails[exerciseId],
+                exerciseInfo: exerciseDetails[log.exerciseId],
                 increments: weightIncrements
             ) {
-                progressionSuggestions[exerciseId] = suggestion
+                progressionSuggestions[key] = suggestion
             }
         }
     }
 
+    /// The first planned exercise for `exerciseId`. When the exercise fills
+    /// two slots this is only the first; use `plannedExercise(for log:)` for
+    /// anything about a specific card.
     func plannedExercise(for exerciseId: String) -> PlannedExercise? {
         for group in templateGroups {
             if let p = group.exercises.first(where: { $0.exerciseId == exerciseId }) {
@@ -1703,6 +1775,19 @@ final class WorkoutExecutionViewModel: Identifiable {
             }
         }
         return nil
+    }
+
+    /// The plan slot `log` was materialized from (by `plannedExerciseId`,
+    /// which a swap keeps), falling back to the first slot of its exercise.
+    func plannedExercise(for log: ExerciseLog) -> PlannedExercise? {
+        if let slotId = log.plannedExerciseId {
+            for group in templateGroups {
+                if let p = group.exercises.first(where: { $0.id == slotId }) {
+                    return p
+                }
+            }
+        }
+        return plannedExercise(for: log.exerciseId)
     }
 
     /// The plan's starting rep prescription for a working set, used as the
@@ -1715,7 +1800,7 @@ final class WorkoutExecutionViewModel: Identifiable {
         guard !trackingMode(forExerciseId: log.exerciseId).tracksTime,
               setIndex < log.sets.count,
               log.sets[setIndex].setType == .working,
-              let planned = plannedExercise(for: log.exerciseId),
+              let planned = plannedExercise(for: log),
               planned.repsMin > 0 else { return nil }
         return planned.repsMin
     }
@@ -1726,13 +1811,13 @@ final class WorkoutExecutionViewModel: Identifiable {
         guard exerciseLogIndex < session.exerciseLogs.count else { return nil }
         let log = session.exerciseLogs[exerciseLogIndex]
         guard setIndex < log.sets.count else { return nil }
-        return holdPrescription(forExerciseId: log.exerciseId)?.min
+        return holdPrescription(for: log)?.min
     }
 
     /// The slot's hold prescription, or nil when this exercise isn't timed.
-    func holdPrescription(forExerciseId exerciseId: String) -> (min: Int, max: Int)? {
-        guard trackingMode(forExerciseId: exerciseId).tracksTime,
-              let planned = plannedExercise(for: exerciseId),
+    func holdPrescription(for log: ExerciseLog) -> (min: Int, max: Int)? {
+        guard trackingMode(forExerciseId: log.exerciseId).tracksTime,
+              let planned = plannedExercise(for: log),
               planned.repsMin > 0 else { return nil }
         return HoldPrescription.seconds(for: planned)
     }
@@ -1744,7 +1829,7 @@ final class WorkoutExecutionViewModel: Identifiable {
         guard exerciseLogIndex < session.exerciseLogs.count else { return nil }
         let log = session.exerciseLogs[exerciseLogIndex]
         guard setIndex < log.sets.count,
-              let prevLog = previousLogs[log.exerciseId] else { return nil }
+              let prevLog = previousLog(for: log) else { return nil }
         let type = log.sets[setIndex].setType
         let positionInType = log.sets[..<setIndex].count { $0.setType == type }
         let prevOfType = prevLog.sets.filter { $0.setType == type }
@@ -1762,7 +1847,7 @@ final class WorkoutExecutionViewModel: Identifiable {
 
         for i in session.exerciseLogs.indices {
             let exerciseId = session.exerciseLogs[i].exerciseId
-            let suggestion = progressionSuggestions[exerciseId]
+            let suggestion = self.suggestion(for: session.exerciseLogs[i])
 
             // Timed holds ghost seconds instead of weight/reps: the
             // progression target when there is history, else the plan's
@@ -1792,7 +1877,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             var workingKg: Double = 0
             if let s = suggestion, s.suggestedWeight > 0 {
                 workingKg = s.suggestedWeight
-            } else if let prev = previousLogs[exerciseId] {
+            } else if let prev = previousLog(for: session.exerciseLogs[i]) {
                 workingKg = prev.sets.first { $0.setType == .working && $0.weightKg > 0 }?.weightKg ?? 0
             }
 
