@@ -34,8 +34,11 @@ final class WorkoutFocusTests: XCTestCase {
         )
     }
 
-    private func makeVM(_ groups: [ExerciseGroup], progress: FakeProgressService = FakeProgressService()) -> WorkoutExecutionViewModel {
-        WorkoutExecutionViewModel(
+    // The default is built in the body: a default-argument expression runs
+    // nonisolated, and the fakes' initializers are main-actor isolated.
+    private func makeVM(_ groups: [ExerciseGroup], progress: FakeProgressService? = nil) -> WorkoutExecutionViewModel {
+        let progress = progress ?? FakeProgressService()
+        return WorkoutExecutionViewModel(
             template: makeTemplate(groups),
             userId: "u1",
             planId: nil,
