@@ -85,6 +85,7 @@ final class TodayPlanTests: XCTestCase {
 
     // MARK: Today uses the lifter's increments
 
+    @MainActor
     func testTodaysSuggestionUsesTheLiftersIncrementsLikeTheWorkoutScreen() {
         let planned = slot("bench", .increase(previousTopKg: 60)).planned
         let template = WorkoutTemplate(
