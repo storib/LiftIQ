@@ -26,6 +26,26 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
         ordered.map { "\($0.logIndex).\($0.setIndex)" }
     }
 
+    /// The order the banner walks the session in when each shown set is
+    /// logged in turn and nothing is pinned.
+    private func walk(_ s: WorkoutSession, groupMap: [Int: Int], groups: [ExerciseGroup]) -> [WorkoutActivityStateBuilder.SetRef] {
+        var done: Set<String> = []
+        var order: [WorkoutActivityStateBuilder.SetRef] = []
+        while let current = WorkoutActivityStateBuilder.currentAndNext(
+            session: s, groupMap: groupMap, groups: groups, completedSetIds: done
+        ).current {
+            order.append(current)
+            done.insert(s.exerciseLogs[current.logIndex].sets[current.setIndex].id)
+        }
+        return order
+    }
+
+    private func straight(_ ids: String...) -> [ExerciseGroup] {
+        ids.enumerated().map { index, id in
+            ExerciseGroup(id: "g\(index)", groupType: .straight, exercises: [planned(id)], restBetweenRoundsSeconds: nil)
+        }
+    }
+
     func testStraightGroupsOrderSetBySet() {
         let s = session([
             log("a", name: "Bench", exerciseId: "bench", sets: [set("a1", .warmUp), set("a2"), set("a3")]),
@@ -33,8 +53,7 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
         ])
         let groups = [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned("bench")], restBetweenRoundsSeconds: nil),
                       ExerciseGroup(id: "g2", groupType: .straight, exercises: [planned("row")], restBetweenRoundsSeconds: nil)]
-        let ordered = WorkoutActivityStateBuilder.orderedSets(session: s, groupMap: [0: 0, 1: 1], groups: groups)
-        XCTAssertEqual(refs(ordered), ["0.0", "0.1", "0.2", "1.0", "1.1"])
+        XCTAssertEqual(refs(walk(s, groupMap: [0: 0, 1: 1], groups: groups)), ["0.0", "0.1", "0.2", "1.0", "1.1"])
     }
 
     func testSupersetOrdersRoundByRoundWithWarmUpsFirst() {
@@ -43,7 +62,7 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
             log("b", name: "Pushdown", exerciseId: "pushdown", sets: [set("b1"), set("b2"), set("b3")], group: .superset),
         ])
         let groups = [ExerciseGroup(id: "g1", groupType: .superset, exercises: [planned("curl"), planned("pushdown")], restBetweenRoundsSeconds: 60)]
-        let ordered = WorkoutActivityStateBuilder.orderedSets(session: s, groupMap: [0: 0, 1: 0], groups: groups)
+        let ordered = walk(s, groupMap: [0: 0, 1: 0], groups: groups)
         // Warm-up round (only curl has one), then working rounds paired by position; pushdown's extra 3rd set trails.
         XCTAssertEqual(refs(ordered), ["0.0", "0.1", "1.0", "0.2", "1.1", "1.2"])
     }
@@ -55,8 +74,9 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
         ])
         let groups = [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned("bench")], restBetweenRoundsSeconds: nil),
                       ExerciseGroup(id: "g2", groupType: .straight, exercises: [planned("row")], restBetweenRoundsSeconds: nil)]
-        let ordered = WorkoutActivityStateBuilder.orderedSets(session: s, groupMap: [0: 0, 1: 1], groups: groups)
-        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(ordered: ordered, session: s, completedSetIds: ["a1"])
+        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(
+            session: s, groupMap: [0: 0, 1: 1], groups: groups, completedSetIds: ["a1"]
+        )
         XCTAssertEqual(current, .init(logIndex: 0, setIndex: 1))
         XCTAssertEqual(next, .init(logIndex: 1, setIndex: 0))
 
@@ -69,6 +89,68 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
         XCTAssertEqual(state.nextUpLabel, "Next: Row")
         XCTAssertEqual(state.completedSets, 1)
         XCTAssertEqual(state.totalSets, 3)
+    }
+
+    // MARK: - Following the lifter, not the plan
+
+    private var threeLifts: WorkoutSession {
+        session([
+            log("a", name: "Bench", exerciseId: "bench", sets: [set("a1"), set("a2")]),
+            log("b", name: "Row", exerciseId: "row", sets: [set("b1"), set("b2")]),
+            log("c", name: "Curl", exerciseId: "curl", sets: [set("c1")]),
+        ])
+    }
+
+    func testJumpingAheadShowsTheExerciseOnScreen() {
+        // The bench is taken, so the lifter opens the row first.
+        let state = WorkoutActivityStateBuilder.contentState(
+            session: threeLifts, completedSetIds: [], groupMap: [0: 0, 1: 1, 2: 2], groups: straight("bench", "row", "curl"),
+            setInputs: [:], suggestedSetInputs: [:], unitSystem: .metric, restEndDate: nil, restTotalSeconds: nil,
+            pinnedLogId: "b"
+        )
+        XCTAssertEqual(state.exerciseName, "Row")
+        XCTAssertEqual(state.setLabel, "Set 1 of 2 · 8-12 reps")
+        XCTAssertEqual(state.nextUpLabel, "Next: Set 2 of 2")
+    }
+
+    func testAfterTheLastSetOfAnExerciseNextIsTheFollowingUnfinishedOne() {
+        // Row is on its last set: next is the curl (after it), not the skipped bench.
+        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(
+            session: threeLifts, groupMap: [0: 0, 1: 1, 2: 2], groups: straight("bench", "row", "curl"),
+            completedSetIds: ["b1"], pinnedLogId: "b"
+        )
+        XCTAssertEqual(current, .init(logIndex: 1, setIndex: 1))
+        XCTAssertEqual(next, .init(logIndex: 2, setIndex: 0))
+    }
+
+    func testNextWrapsBackToASkippedExercise() {
+        // Curl is the last unfinished lift after it; the bench was skipped.
+        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(
+            session: threeLifts, groupMap: [0: 0, 1: 1, 2: 2], groups: straight("bench", "row", "curl"),
+            completedSetIds: ["b1", "b2"], pinnedLogId: "c"
+        )
+        XCTAssertEqual(current, .init(logIndex: 2, setIndex: 0))
+        XCTAssertEqual(next, .init(logIndex: 0, setIndex: 0))
+    }
+
+    func testAFinishedPinnedExerciseHandsOverToTheNextUnfinishedOne() {
+        // The lifter reopened the finished row to check it: the banner
+        // shows what is still to do, the curl after it.
+        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(
+            session: threeLifts, groupMap: [0: 0, 1: 1, 2: 2], groups: straight("bench", "row", "curl"),
+            completedSetIds: ["b1", "b2"], pinnedLogId: "b"
+        )
+        XCTAssertEqual(current, .init(logIndex: 2, setIndex: 0))
+        XCTAssertEqual(next, .init(logIndex: 0, setIndex: 0))
+    }
+
+    func testAPickedSetIsCurrent() {
+        let (current, next) = WorkoutActivityStateBuilder.currentAndNext(
+            session: threeLifts, groupMap: [0: 0, 1: 1, 2: 2], groups: straight("bench", "row", "curl"),
+            completedSetIds: [], pinnedLogId: "a", preferredSetId: "a2"
+        )
+        XCTAssertEqual(current, .init(logIndex: 0, setIndex: 1))
+        XCTAssertEqual(next, .init(logIndex: 0, setIndex: 0))
     }
 
     func testAllDoneState() {
@@ -119,8 +201,7 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
             log("b", name: "Extra", exerciseId: "extra", sets: [set("b1"), set("b2")]),
         ])
         let groups = [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned("bench")], restBetweenRoundsSeconds: nil)]
-        let ordered = WorkoutActivityStateBuilder.orderedSets(session: s, groupMap: [0: 0], groups: groups)
-        XCTAssertEqual(refs(ordered), ["0.0", "1.0", "1.1"])
+        XCTAssertEqual(refs(walk(s, groupMap: [0: 0], groups: groups)), ["0.0", "1.0", "1.1"])
 
         let end = Date().addingTimeInterval(90)
         let state = WorkoutActivityStateBuilder.contentState(

@@ -2,77 +2,67 @@ import Foundation
 
 /// Derives what the Live Activity shows from the session as the view model
 /// holds it. Pure so the ordering rules — the part that can go wrong — are
-/// unit-testable without ActivityKit.
+/// unit-testable without ActivityKit. Which set is current comes from
+/// `WorkoutFocus`, the same rules the workout screen uses, so the banner
+/// shows the exercise on screen, not the plan's next one.
 enum WorkoutActivityStateBuilder {
     struct SetRef: Equatable {
         let logIndex: Int
         let setIndex: Int
     }
 
-    /// Sets in gym-floor order. Straight groups go set by set. Superset-type
-    /// groups go round by round — all warm-up rounds, then working rounds —
-    /// pairing sets by position within the same set type, exactly as
-    /// `restDuration(forExerciseLogIndex:setIndex:)` does. Logs the group
-    /// map doesn't know about (a resumed session outliving its template)
-    /// append as straight, in log order.
-    static func orderedSets(
+    /// The set the banner shows and the one after it, following the
+    /// workout screen rather than the plan: the lifter often goes out of
+    /// order because a station is taken. `current` is the screen's current
+    /// set (`WorkoutFocus`: the pinned exercise, the lifter's picked set,
+    /// else gym-floor order). When the pinned exercise is already finished
+    /// (reopened to check it), the banner moves on to the next unfinished
+    /// one. `next` is the next open set of the same block, else the first
+    /// open set of the block the screen would auto-advance to (the next
+    /// unfinished one after it, wrapping round to skipped ones).
+    static func currentAndNext(
         session: WorkoutSession,
         groupMap: [Int: Int],
-        groups: [ExerciseGroup]
-    ) -> [SetRef] {
-        let logs = session.exerciseLogs
-        var ordered: [SetRef] = []
-        let mappedGroupIndices = Set(groupMap.values).sorted()
-
-        for groupIndex in mappedGroupIndices {
-            let logIndices = groupMap
-                .filter { $0.value == groupIndex && $0.key < logs.count }
-                .map(\.key)
-                .sorted()
-            guard !logIndices.isEmpty else { continue }
-            let groupType = groupIndex < groups.count ? groups[groupIndex].groupType : .straight
-
-            if groupType == .straight || logIndices.count == 1 {
-                for logIndex in logIndices {
-                    for setIndex in logs[logIndex].sets.indices {
-                        ordered.append(SetRef(logIndex: logIndex, setIndex: setIndex))
-                    }
-                }
-                continue
-            }
-
-            for setType in [SetType.warmUp, SetType.working] {
-                let perLog: [(logIndex: Int, setIndices: [Int])] = logIndices.map { logIndex in
-                    let indices = logs[logIndex].sets.indices.filter { logs[logIndex].sets[$0].setType == setType }
-                    return (logIndex, indices)
-                }
-                let rounds = perLog.map(\.setIndices.count).max() ?? 0
-                for round in 0..<rounds {
-                    for entry in perLog where round < entry.setIndices.count {
-                        ordered.append(SetRef(logIndex: entry.logIndex, setIndex: entry.setIndices[round]))
-                    }
-                }
-            }
-        }
-
-        for logIndex in logs.indices where groupMap[logIndex] == nil {
-            for setIndex in logs[logIndex].sets.indices {
-                ordered.append(SetRef(logIndex: logIndex, setIndex: setIndex))
-            }
-        }
-        return ordered
-    }
-
-    static func currentAndNext(
-        ordered: [SetRef],
-        session: WorkoutSession,
-        completedSetIds: Set<String>
+        groups: [ExerciseGroup],
+        completedSetIds: Set<String>,
+        pinnedLogId: String? = nil,
+        preferredSetId: String? = nil
     ) -> (current: SetRef?, next: SetRef?) {
-        let remaining = ordered.filter { ref in
-            let set = session.exerciseLogs[ref.logIndex].sets[ref.setIndex]
-            return !completedSetIds.contains(set.id)
+        let logs = session.exerciseLogs
+        let blocks = WorkoutFocus.blocks(logCount: logs.count, groupMap: groupMap, groups: groups)
+        guard var blockIndex = WorkoutFocus.activeBlockIndex(
+            blocks: blocks, logs: logs, completed: completedSetIds, pinnedLogId: pinnedLogId
+        ) else { return (nil, nil) }
+
+        var shown = WorkoutFocus.currentSet(
+            in: blocks[blockIndex], logs: logs, completed: completedSetIds, preferredSetId: preferredSetId
+        )
+        if shown == nil {
+            guard let following = WorkoutFocus.nextUnfinishedBlockIndex(
+                after: blockIndex, blocks: blocks, logs: logs, completed: completedSetIds
+            ) else { return (nil, nil) }
+            blockIndex = following
+            shown = WorkoutFocus.currentSet(
+                in: blocks[blockIndex], logs: logs, completed: completedSetIds, preferredSetId: nil
+            )
         }
-        return (remaining.first, remaining.count > 1 ? remaining[1] : nil)
+        guard let current = shown else { return (nil, nil) }
+
+        // Treat the current set as done to find what follows it.
+        var afterCurrent = completedSetIds
+        afterCurrent.insert(logs[current.logIndex].sets[current.setIndex].id)
+        if let sameBlock = WorkoutFocus.currentSet(
+            in: blocks[blockIndex], logs: logs, completed: afterCurrent, preferredSetId: nil
+        ) {
+            return (current, sameBlock)
+        }
+        guard let nextBlock = WorkoutFocus.nextUnfinishedBlockIndex(
+            after: blockIndex, blocks: blocks, logs: logs, completed: afterCurrent
+        ) else { return (current, nil) }
+        let next = WorkoutFocus.currentSet(
+            in: blocks[nextBlock], logs: logs, completed: afterCurrent, preferredSetId: nil
+        )
+        return (current, next)
     }
 
     static func contentState(
@@ -84,10 +74,18 @@ enum WorkoutActivityStateBuilder {
         suggestedSetInputs: [String: SetInput],
         unitSystem: UnitSystem,
         restEndDate: Date?,
-        restTotalSeconds: Int?
+        restTotalSeconds: Int?,
+        pinnedLogId: String? = nil,
+        preferredSetId: String? = nil
     ) -> WorkoutActivityAttributes.ContentState {
-        let ordered = orderedSets(session: session, groupMap: groupMap, groups: groups)
-        let (current, next) = currentAndNext(ordered: ordered, session: session, completedSetIds: completedSetIds)
+        let (current, next) = currentAndNext(
+            session: session,
+            groupMap: groupMap,
+            groups: groups,
+            completedSetIds: completedSetIds,
+            pinnedLogId: pinnedLogId,
+            preferredSetId: preferredSetId
+        )
         let totalSets = session.exerciseLogs.reduce(0) { $0 + $1.sets.count }
         let completed = session.exerciseLogs.flatMap(\.sets).filter { completedSetIds.contains($0.id) }.count
         let rest: (Date?, Int?) = restEndDate.map { ($0, restTotalSeconds) } ?? (nil, nil)
