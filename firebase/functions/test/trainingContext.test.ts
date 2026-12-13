@@ -5,6 +5,7 @@ import {
   collectAvoidedExerciseIds,
   diffWorkout,
   dropUnsupportedHighlights,
+  dropUnverdictedWeightClaims,
   renderTrainingContext,
   repairAvoidedExercises,
   sanitizeHighlights,
@@ -407,5 +408,72 @@ describe("verifiedChangeReport", () => {
     ], [PerformanceSummarySchema.parse(summary)]);
     expect(report.proposedChanges).toBe(1);
     expect(report.highlights).toEqual(["Bench goes to 4 sets."]);
+  });
+});
+
+describe("dropUnverdictedWeightClaims", () => {
+  const noisy = PerformanceSummarySchema.parse({
+    ...summary,
+    exercises: [
+      ...summary.exercises,
+      { exerciseId: "squat", name: "Squat", sessions: 8, trend: "unclear" },
+    ],
+    slots: [
+      ...summary.slots,
+      {
+        exerciseId: "squat", dayNumber: 2, repsMin: 5, repsMax: 8, sessions: 8,
+        earlyBest: { weight: 225, reps: 6 }, recentBest: { weight: 245, reps: 6 },
+        missedRepTargetSessions: 0, timesSkipped: 0, timesSwappedOut: 0,
+      },
+    ],
+  });
+
+  it("drops a before/after weight for a lift whose trend is unclear", () => {
+    // Both numbers are in the summary, so the number check alone keeps it.
+    const line = "Your squat went from 225 to 245 lb.";
+    expect(dropUnsupportedHighlights([line], [noisy])).toEqual([line]);
+    expect(dropUnverdictedWeightClaims([line], noisy)).toEqual([]);
+    expect(dropUnverdictedWeightClaims(["Squat is up to 245 lb."], noisy)).toEqual([]);
+  });
+
+  it("keeps weight claims for progressing lifts and lines without weights", () => {
+    const lines = [
+      "Your heavy bench went from 185 to 195 lb.",
+      "Squat stays on day 2 with 5-8 reps.",
+      "You've kept every squat set at 6+ reps.",
+    ];
+    expect(dropUnverdictedWeightClaims(lines, noisy)).toEqual(lines);
+  });
+
+  it("keeps a weight shared with a confidently trending lift", () => {
+    const shared = PerformanceSummarySchema.parse({
+      ...noisy,
+      slots: noisy.slots.map((slot) =>
+        slot.exerciseId === "squat" ? { ...slot, recentBest: { weight: 195, reps: 6 } } : slot),
+    });
+    expect(dropUnverdictedWeightClaims(["Bench reached 195 lb."], shared)).toEqual(["Bench reached 195 lb."]);
+    expect(dropUnverdictedWeightClaims(["Squat went from 225 to 195 lb."], shared)).toEqual([]);
+  });
+
+  it("is a no-op without a summary", () => {
+    expect(dropUnverdictedWeightClaims(["Squat went from 225 to 245 lb."], null))
+      .toEqual(["Squat went from 225 to 245 lb."]);
+  });
+});
+
+describe("verifiedChangeReport weight claims", () => {
+  it("drops a before/after weight for a lift without a confident verdict", () => {
+    const unclear = PerformanceSummarySchema.parse({
+      ...summary,
+      exercises: summary.exercises.map((ex) =>
+        ex.exerciseId === "bench-press" ? { ...ex, trend: "unclear" } : ex),
+    });
+    const before = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "bench-press")] }]);
+    const after = day("d1", 1, [{ id: "g1", exercises: [slot("s1", "bench-press", { sets: 4 })] }]);
+    const lines = ["Bench goes to 4 sets.", "Your heavy bench went from 185 to 195 lb."];
+    expect(verifiedChangeReport([before], [after], lines, [unclear], unclear).highlights)
+      .toEqual(["Bench goes to 4 sets."]);
+    expect(verifiedChangeReport([before], [after], lines, [PerformanceSummarySchema.parse(summary)],
+      PerformanceSummarySchema.parse(summary)).highlights).toEqual(lines);
   });
 });

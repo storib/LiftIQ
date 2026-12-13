@@ -21,6 +21,7 @@ import {
   buildChangeReport,
   collectAvoidedExerciseIds,
   dropUnsupportedHighlights,
+  dropUnverdictedWeightClaims,
   renderTrainingContext,
   repairAvoidedExercises,
   type ChangeReport,
@@ -159,19 +160,23 @@ export function collectInvalidExerciseIds(
 }
 
 // The diff's counts, plus the model's highlights minus any line quoting a
-// number found in neither its inputs nor the counts. Pure; exported for tests.
+// number found in neither its inputs nor the counts, and any line quoting a
+// before/after weight of a lift without a confident trend verdict. Pure;
+// exported for tests.
 export function verifiedChangeReport(
   original: readonly Workout[],
   modified: readonly Workout[],
   highlights: readonly string[] | null | undefined,
   inputs: readonly unknown[],
+  performanceSummary?: Parameters<typeof dropUnverdictedWeightClaims>[1],
 ): ChangeReport {
   const report = buildChangeReport(original, modified, highlights ?? []);
+  const supported = dropUnsupportedHighlights(report.highlights, [
+    ...inputs, modified, report.proposedChanges, report.retainedExercises,
+  ]);
   return {
     ...report,
-    highlights: dropUnsupportedHighlights(report.highlights, [
-      ...inputs, modified, report.proposedChanges, report.retainedExercises,
-    ]),
+    highlights: dropUnverdictedWeightClaims(supported, performanceSummary),
   };
 }
 
@@ -378,7 +383,7 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             scope,
             changeSummary: parsed.data.changeSummary,
             changeReport: verifiedChangeReport(
-              plan!.workouts, normalized.workouts, parsed.data.highlights, [performanceSummary, plan],
+              plan!.workouts, normalized.workouts, parsed.data.highlights, [performanceSummary, plan], performanceSummary,
             ),
             plan: normalized,
           };
@@ -421,6 +426,7 @@ Apply the request and call the ${tool.name} tool exactly once.`;
             changeSummary: parsed.data.changeSummary,
             changeReport: verifiedChangeReport(
               [workout!], [normalized], parsed.data.highlights, [performanceSummary, workout, plan],
+              performanceSummary,
             ),
             workout: normalized,
           };

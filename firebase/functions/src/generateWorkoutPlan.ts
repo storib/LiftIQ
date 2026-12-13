@@ -14,6 +14,7 @@ import {
   buildProgramReport,
   collectAvoidedExerciseIds,
   dropUnsupportedHighlights,
+  dropUnverdictedWeightClaims,
   renderTrainingContext,
   repairAvoidedExercises,
   sanitizeHighlights,
@@ -683,11 +684,15 @@ ${trainingContextBlock}` : ""}`;
         programReport: {
           ...report,
           // Notes are shown as facts: any line quoting a number found in
-          // neither the history nor the plan is dropped.
+          // neither the history nor the plan is dropped, and so is any
+          // before/after weight of a lift without a confident verdict.
           highlights: performanceSummary
-            ? dropUnsupportedHighlights(programNotes, [
-              performanceSummary, normalizedPlan, report.keptFromPrevious, report.newExercises,
-            ])
+            ? dropUnverdictedWeightClaims(
+              dropUnsupportedHighlights(programNotes, [
+                performanceSummary, normalizedPlan, report.keptFromPrevious, report.newExercises,
+              ]),
+              performanceSummary,
+            )
             : [],
         },
       };

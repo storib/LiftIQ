@@ -125,6 +125,48 @@ export function dropUnsupportedHighlights(
   );
 }
 
+// The number check above cannot tell a fact from a claim: "bench went from
+// 185 to 195" passes because both weights are in the summary, even when the
+// lift's verdict is "unclear" and the gap is session noise (~10% per
+// observation). The prompt forbids that, but highlights are shown as facts,
+// so the server enforces it too: a line quoting the earlyBest/recentBest
+// weight of a lift whose trend is not "progressing" or "declining" is
+// dropped. A weight that is also a confidently trending lift's stays
+// allowed. Only weights are checked — reps and counts are everywhere.
+// Pure and exported for tests.
+export function dropUnverdictedWeightClaims(
+  lines: readonly string[],
+  summary: PerformanceSummary | null | undefined,
+): string[] {
+  if (!summary) return [...lines];
+  const confident = new Set(
+    summary.exercises
+      .filter((ex) => ex.trend === "progressing" || ex.trend === "declining")
+      .map((ex) => ex.exerciseId),
+  );
+  const weightsOf = (filter: (id: string) => boolean): Set<number> => {
+    const weights = new Set<number>();
+    for (const slot of summary.slots) {
+      if (!filter(slot.exerciseId)) continue;
+      for (const best of [slot.earlyBest, slot.recentBest]) {
+        if (best && best.weight > 0) {
+          weights.add(best.weight);
+          weights.add(Math.round(best.weight));
+        }
+      }
+    }
+    return weights;
+  };
+  const allowed = weightsOf((id) => confident.has(id));
+  const unverdicted = [...weightsOf((id) => !confident.has(id))].filter((w) => !allowed.has(w));
+  if (unverdicted.length === 0) return [...lines];
+  const banned = new Set(unverdicted);
+  return lines.filter((line) =>
+    ![...line.replace(/(\d),(\d{3})/g, "$1$2").matchAll(/\d+(?:\.\d+)?/g)]
+      .some((match) => banned.has(Number(match[0]))),
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Avoided-exercise repair
 
