@@ -231,6 +231,10 @@ extension PostWorkoutCoaching.NextTimeLift {
                 : "Best set \(bestReps). Chase \(s.suggestedRepsMax) next time."
         case .hold(let bestSeconds, let targetSeconds):
             return "Held \(Formatters.holdString(from: bestSeconds)). Go for \(Formatters.holdString(from: targetSeconds)) next time."
+        case .returning:
+            // Only after a long gap; today's sets make the latest log, so
+            // this is here for completeness.
+            return "Same weight. Own it again, then it moves up."
         case .newRepRange(let previousTopKg, let previousReps):
             return "\(previousReps) reps at \(weight(previousTopKg)) is off the range, so the weight resets."
         }
