@@ -42,6 +42,18 @@ protocol WorkoutServicing: AnyObject {
         excludingSessionId: String?,
         limit: Int
     ) async throws -> [String: [ExerciseLog]]
+    /// Per-slot history for an in-flight session, keyed by exerciseId: each
+    /// exercise's logs come only from the plan slot it fills, plus an
+    /// outside-plan reference when it has none (see `SlotHistory`). Use this
+    /// for progression input; `getRecentExerciseLogs` stays for slot-free
+    /// lookups such as swap candidates.
+    func getRecentSlotLogs(
+        userId: String,
+        slots: [SlotHistory.Slot],
+        plan: SlotHistory.PlanShape,
+        excludingSessionId: String?,
+        limit: Int
+    ) async throws -> [String: SlotHistory.Lookup]
 }
 
 @MainActor
