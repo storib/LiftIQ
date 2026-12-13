@@ -176,6 +176,7 @@ struct WorkoutExecutionView: View {
                 AIModifySheet(
                     plan: viewModel.planForAIModification,
                     workout: template,
+                    source: .workoutExecution,
                     appliesToLiveSession: true,
                     onApplyWorkout: { modified in
                         Task {
@@ -343,7 +344,7 @@ struct WorkoutExecutionView: View {
                         .font(.subheadline.weight(.semibold))
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
-                        .background(Color.accentColor)
+                        .background(Color.liftButtonFill)
                         .foregroundStyle(.white)
                         .clipShape(Capsule())
                 }

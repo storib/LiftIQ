@@ -141,21 +141,12 @@ struct DashboardView: View {
                 }
                 Spacer()
             }
-            Button {
+            Button("Resume Workout") {
                 resume(activeSession)
-            } label: {
-                Text("Resume Workout")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Color.liftWarning)
-                    .foregroundStyle(.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
             }
+            .buttonStyle(.liftFilled(fill: .liftWarningFill))
         }
-        .padding()
-        .background(Color.liftWarning.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .liftCard(attention: .liftWarningSurface)
         .padding(.horizontal)
     }
 
@@ -178,17 +169,10 @@ struct DashboardView: View {
                 Spacer()
             }
             if session.lastCompletedSetAt != nil {
-                Button {
+                Button("Finish at last set") {
                     Task { await finishStale() }
-                } label: {
-                    Text("Finish at last set")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .background(Color.liftWarning)
-                        .foregroundStyle(.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
+                .buttonStyle(.liftFilled(fill: .liftWarningFill))
                 .disabled(viewModel.isRepairing)
             }
             HStack(spacing: 12) {
@@ -201,9 +185,7 @@ struct DashboardView: View {
             }
             .disabled(viewModel.isRepairing)
         }
-        .padding()
-        .background(Color.liftWarning.opacity(0.1))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .liftCard(attention: .liftWarningSurface)
         .padding(.horizontal)
         .confirmationDialog("Discard this workout?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
             Button("Discard Workout", role: .destructive) {
@@ -258,7 +240,7 @@ struct DashboardView: View {
                         if viewModel.weekStreak > 0 {
                             Label("\(viewModel.weekStreak) wk", systemImage: "flame.fill")
                                 .font(.headline)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Color.liftPR)
                                 .accessibilityLabel("\(viewModel.weekStreak) week training streak")
                         }
                     }
@@ -267,37 +249,14 @@ struct DashboardView: View {
 
                 weekOverview
 
-                if let review = viewModel.blockReview, let plan = dependencies.workoutService.activePlan {
-                    BlockReviewCard(
-                        review: review,
-                        plan: plan,
-                        onKeepGoing: {
-                            dependencies.betaEvents.log("block_review_action", ["action": "keep"])
-                            Task { await keepGoing(plan) }
-                        },
-                        onPlanModified: { modified in
-                            dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
-                            Task { await keepGoing(modified) }
-                        },
-                        onAction: { action in dependencies.betaEvents.log("block_review_action", ["action": action]) }
-                    )
-                } else if let refresh = viewModel.programRefresh,
-                          let plan = dependencies.workoutService.activePlan {
-                    ProgramRefreshCard(
-                        refresh: refresh,
-                        plan: plan,
-                        onKeepGoing: {
-                            dependencies.betaEvents.log("program_refresh_action", ["action": "keep"])
-                            Task { await dismissRefresh(plan, modified: false) }
-                        },
-                        onPlanModified: { modified in
-                            dependencies.betaEvents.log("program_refresh_action", ["action": "tweak"])
-                            Task { await dismissRefresh(modified, modified: true) }
-                        },
-                        onAction: { action in
-                            dependencies.betaEvents.log("program_refresh_action", ["action": action])
-                        }
-                    )
+                // Active session recovery
+                if let activeSession = dependencies.workoutService.activeSession,
+                   workoutExecutionVM == nil {
+                    if let stale = viewModel.staleSession, stale.id == activeSession.id {
+                        staleSessionCard(stale)
+                    } else {
+                        activeSessionCard(activeSession)
+                    }
                 }
 
                 // Next recommended workout — advances as plan days complete
@@ -305,7 +264,7 @@ struct DashboardView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text(upNextLabel)
-                                .font(.caption)
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(.secondary)
                             Spacer()
                             if let plan = dependencies.workoutService.activePlan, plan.workouts.count > 1 {
@@ -329,9 +288,9 @@ struct DashboardView: View {
                             }
                         }
 
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
                             Text(workout.name)
-                                .font(.title3.bold())
+                                .font(.title2.bold())
 
                             HStack(spacing: 16) {
                                 Label("\(workout.exerciseGroups.flatMap(\.exercises).count) exercises", systemImage: "dumbbell.fill")
@@ -367,22 +326,13 @@ struct DashboardView: View {
                                 )
                             }
 
-                            Button {
+                            Button("Start Workout") {
                                 startTodayWorkout(workout)
-                            } label: {
-                                Text("Start Workout")
-                                    .font(.headline)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(Color.accentColor)
-                                    .foregroundStyle(.white)
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
+                            .buttonStyle(.liftFilled)
                             .padding(.top, 4)
                         }
-                        .padding()
-                        .background(Color(.secondarySystemGroupedBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .liftCard()
                     }
                     .padding(.horizontal)
                 } else if dependencies.workoutService.activePlan == nil && !viewModel.isLoading {
@@ -397,19 +347,63 @@ struct DashboardView: View {
                             TemplateBrowserView()
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(Color.liftButtonFill)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal)
                 }
 
-                // Active session recovery
-                if let activeSession = dependencies.workoutService.activeSession,
-                   workoutExecutionVM == nil {
-                    if let stale = viewModel.staleSession, stale.id == activeSession.id {
-                        staleSessionCard(stale)
-                    } else {
-                        activeSessionCard(activeSession)
-                    }
+                // Supporting cards: checkpoints and suggestions sit below
+                // Up Next so they never compete with starting the workout.
+                if let review = viewModel.blockReview, let plan = dependencies.workoutService.activePlan {
+                    BlockReviewCard(
+                        review: review,
+                        plan: plan,
+                        onKeepGoing: {
+                            dependencies.betaEvents.log("block_review_action", ["action": "keep"])
+                            Task { await keepGoing(plan) }
+                        },
+                        onPlanModified: { modified in
+                            dependencies.betaEvents.log("block_review_action", ["action": "tweak"])
+                            Task { await keepGoing(modified) }
+                        },
+                        onAction: { action in dependencies.betaEvents.log("block_review_action", ["action": action]) }
+                    )
+                } else if let refresh = viewModel.programRefresh,
+                          let plan = dependencies.workoutService.activePlan {
+                    ProgramRefreshCard(
+                        refresh: refresh,
+                        plan: plan,
+                        onKeepGoing: {
+                            dependencies.betaEvents.log("program_refresh_action", ["action": "keep"])
+                            Task { await dismissRefresh(plan, modified: false) }
+                        },
+                        onPlanModified: { modified in
+                            dependencies.betaEvents.log("program_refresh_action", ["action": "tweak"])
+                            Task { await dismissRefresh(modified, modified: true) }
+                        },
+                        onAction: { action in
+                            dependencies.betaEvents.log("program_refresh_action", ["action": action])
+                        }
+                    )
+                } else if let suggestion = viewModel.coachSuggestion,
+                          let plan = dependencies.workoutService.activePlan,
+                          let userId = dependencies.authService.currentUserId {
+                    CoachSuggestionCard(
+                        suggestion: suggestion,
+                        plan: plan,
+                        onPlanModified: { modified in
+                            dependencies.betaEvents.log("coach_suggestion_action", ["action": "applied", "lifts": suggestion.lifts.count])
+                            viewModel.applyCoachSuggestion(plan: modified, userId: userId, workoutService: dependencies.workoutService)
+                        },
+                        onDismiss: {
+                            dependencies.betaEvents.log("coach_suggestion_action", ["action": "dismiss", "lifts": suggestion.lifts.count])
+                            viewModel.dismissCoachSuggestion(userId: userId)
+                        },
+                        onAction: { action in
+                            dependencies.betaEvents.log("coach_suggestion_action", ["action": action, "lifts": suggestion.lifts.count])
+                        }
+                    )
                 }
 
                 // Quick Stats
@@ -457,8 +451,8 @@ struct DashboardView: View {
                             } label: {
                                 SessionRowContent(session: session, unitSystem: unitSystem)
                                     .padding()
-                                    .background(Color(.secondarySystemGroupedBackground))
-                                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    .background(Color.liftCardBackground)
+                                    .clipShape(RoundedRectangle(cornerRadius: LiftLayout.controlRadius))
                             }
                             .buttonStyle(.plain)
                             .contextMenu {
@@ -473,6 +467,7 @@ struct DashboardView: View {
             }
             .padding(.vertical)
         }
+        .defaultScrollAnchor(designPreviewScrollAnchor)
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Dashboard")
         .refreshable {
@@ -544,6 +539,12 @@ struct DashboardView: View {
                 .environment(dependencies)
         }
         .task {
+            #if DEBUG
+            if let seed = DesignPreview.dashboardSeed {
+                viewModel = seed
+                return
+            }
+            #endif
             await reloadDashboard()
         }
         .onChange(of: scenePhase) { _, phase in
@@ -618,7 +619,7 @@ struct DashboardView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 60)
             .foregroundStyle(isSelected ? Color.white : Color.primary)
-            .background(isSelected ? Color.accentColor : Color(.secondarySystemGroupedBackground))
+            .background(isSelected ? Color.liftButtonFill : Color.liftCardBackground)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay {
                 if day.isToday && !isSelected {
@@ -642,17 +643,38 @@ struct DashboardView: View {
         )
         let activities = viewModel.activities(on: viewModel.selectedDate)
 
-        VStack(alignment: .leading, spacing: 10) {
-            Text(viewModel.selectedDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.subheadline.weight(.semibold))
+        let offersHealth = dependencies.healthKitService.isAvailable
+            && !dependencies.healthKitService.isActivityImportEnabled
 
-            if sessions.isEmpty && activities.isEmpty {
+        if sessions.isEmpty && activities.isEmpty {
+            // An empty day is one line, so Up Next stays near the top; the
+            // Health entry point rides along as a compact trailing button.
+            HStack(spacing: 8) {
+                Text(viewModel.selectedDate.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    .font(.subheadline.weight(.semibold))
                 Text(viewModel.selectedDate > Date() ? "Nothing here yet" : "No activity recorded")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 6)
-            } else {
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                if offersHealth {
+                    Button {
+                        Task { await connectAppleHealth() }
+                    } label: {
+                        Label("Apple Health", systemImage: "heart.text.square")
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .frame(minHeight: 44)
+                    }
+                    .accessibilityLabel("Show Apple Health activity")
+                }
+            }
+            .frame(minHeight: 44)
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(viewModel.selectedDate.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                    .font(.subheadline.weight(.semibold))
+
                 ForEach(sessions) { session in
                     NavigationLink {
                         SessionDetailView(session: session)
@@ -665,20 +687,28 @@ struct DashboardView: View {
                 ForEach(activities) { activity in
                     ExternalActivityRow(activity: activity, unitSystem: unitSystem)
                 }
-            }
 
-            if dependencies.healthKitService.isAvailable,
-               !dependencies.healthKitService.isActivityImportEnabled {
-                Button {
-                    Task { await connectAppleHealth() }
-                } label: {
-                    Label("Show Apple Health Activity", systemImage: "heart.text.square")
-                        .font(.subheadline.weight(.medium))
+                if offersHealth {
+                    Button {
+                        Task { await connectAppleHealth() }
+                    } label: {
+                        Label("Show Apple Health Activity", systemImage: "heart.text.square")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
+            .padding(.bottom, 2)
         }
-        .padding(.bottom, 2)
+    }
+
+    /// Lets the debug design harness screenshot the bottom of the Dashboard.
+    private var designPreviewScrollAnchor: UnitPoint? {
+        #if DEBUG
+        return DesignPreview.isActive && DesignPreview.scrollsToBottom ? .bottom : nil
+        #else
+        return nil
+        #endif
     }
 
     private func reloadDashboard() async {
@@ -795,8 +825,8 @@ struct StatCardView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
-        .padding()
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .padding(LiftLayout.cardPadding)
+        .background(Color.liftCardBackground)
+        .clipShape(RoundedRectangle(cornerRadius: LiftLayout.cardRadius))
     }
 }
