@@ -29,10 +29,12 @@ final class TodayPlanTests: XCTestCase {
         }
         XCTAssertEqual(pick(review: true, refresh: true, suggestion: true, checkIn: true, change: change, deload: true), .blockReview)
         XCTAssertEqual(pick(refresh: true, suggestion: true, checkIn: true, change: change), .programRefresh)
-        XCTAssertEqual(pick(suggestion: true, checkIn: true, change: change), .coachSuggestion)
-        XCTAssertEqual(pick(checkIn: true, change: change, deload: true), .weeklyCheckIn)
-        XCTAssertEqual(pick(change: change, deload: true), .progressionChange(change))
-        XCTAssertEqual(pick(deload: true), .deload)
+        XCTAssertEqual(pick(suggestion: true, checkIn: true, change: change, deload: true), .coachSuggestion)
+        // A deload week never announces an increase.
+        XCTAssertEqual(pick(checkIn: true, change: change, deload: true), .deload)
+        // Today's change beats the check-in, which would otherwise hide it all week.
+        XCTAssertEqual(pick(checkIn: true, change: change), .progressionChange(change))
+        XCTAssertEqual(pick(checkIn: true), .weeklyCheckIn)
         XCTAssertEqual(pick(), .none)
     }
 
@@ -46,7 +48,7 @@ final class TodayPlanTests: XCTestCase {
             slot("pullup", day: "day-1", weight: 0, .bodyweight(bestReps: 8)),
         ]
         XCTAssertEqual(TodayPlan.increases(in: suggestions, dayId: "day-1").map(\.planned.exerciseId), ["bench"])
-        XCTAssertEqual(TodayPlan.increasedExerciseIds(in: suggestions, dayId: "day-2"), ["squat"])
+        XCTAssertEqual(TodayPlan.increasedSlotIds(in: suggestions, dayId: "day-2"), ["slot-day-2-squat"])
         XCTAssertTrue(TodayPlan.increases(in: suggestions, dayId: nil).isEmpty)
 
         // Weights for the exercise list: loaded slots on that day, by slot id.
@@ -81,6 +83,33 @@ final class TodayPlanTests: XCTestCase {
         XCTAssertEqual(TodayPlan.greeting(at: at(2), calendar: calendar), "Good evening")
     }
 
+    // MARK: Today uses the lifter's increments
+
+    func testTodaysSuggestionUsesTheLiftersIncrementsLikeTheWorkoutScreen() {
+        let planned = slot("bench", .increase(previousTopKg: 60)).planned
+        let template = WorkoutTemplate(
+            id: "day-1", planId: "plan-1", dayNumber: 1, name: "Upper", targetMuscleGroups: [.chest],
+            estimatedDurationMinutes: 52,
+            exerciseGroups: [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned], restBetweenRoundsSeconds: nil)],
+            notes: nil
+        )
+        let plan = WorkoutPlan(
+            id: "plan-1", userId: "u1", name: "Plan", templateType: .ppl, goal: .hypertrophy,
+            weekCount: 6, currentWeek: 1, workoutsPerWeek: 1, workouts: [template], deloadWeek: nil,
+            isActive: true, createdAt: t0.addingTimeInterval(-86_400 * 60), aiGenerated: true, aiPromptContext: nil
+        )
+        let last = session(daysAgo: 2, [("bench", "Bench", 60, 12)])
+        let micro = WeightIncrements(barbellKg: 1.25, dumbbellKg: 1, machineKg: 2.5)
+        let today = DashboardViewModel.currentSuggestions(
+            plan: plan, sessions: [last], progressionService: ProgressionService(), exercises: [:], increments: micro
+        )
+        let workoutScreen = ProgressionService().suggest(
+            for: planned, previousLogs: last.exerciseLogs, exerciseInfo: nil, increments: micro
+        )
+        XCTAssertEqual(today.first?.suggestion.suggestedWeight, 61.25)
+        XCTAssertEqual(today.first?.suggestion, workoutScreen)
+    }
+
     // MARK: Progress highlight
 
     private func session(daysAgo: Double, _ lifts: [(id: String, name: String, kg: Double, reps: Int)],
@@ -103,42 +132,73 @@ final class TodayPlanTests: XCTestCase {
         )
     }
 
-    func testHighlightPicksTheBiggestRelativeGainSinceTheBlockStarted() throws {
+    func testNoConfidentTrendShowsTheBestSetLately() throws {
+        // Two sessions with a gain: the old version called this progress.
+        // Without a confident long-window trend it's a fact, the best set.
         let sessions = [
-            session(daysAgo: 40, [("bench", "Bench Press", 200, 1)]),      // before the block: ignored
+            session(daysAgo: 40, [("bench", "Bench Press", 120, 3)]),      // outside the window
             session(daysAgo: 20, [("bench", "Bench Press", 80, 5), ("curl", "Curl", 20, 10)]),
             session(daysAgo: 10, [("bench", "Bench Press", 85, 5), ("curl", "Curl", 25, 10)]),
         ]
-        let highlight = try XCTUnwrap(ProgressHighlight.best(from: sessions, since: t0.addingTimeInterval(-86_400 * 30)))
-        // Curl gained 25% against bench's 6%.
-        XCTAssertEqual(highlight.exerciseId, "curl")
-        XCTAssertEqual(highlight.series.count, 2)
-        XCTAssertGreaterThan(highlight.changeKg, 0)
-        XCTAssertEqual(highlight.latestKg, Epley.estimated1RM(weight: 25, reps: 10), accuracy: 0.001)
+        let highlight = try XCTUnwrap(ProgressHighlight.best(
+            from: sessions, recentSince: t0.addingTimeInterval(-86_400 * 30), trendSince: t0.addingTimeInterval(-86_400 * 182)
+        ))
+        XCTAssertEqual(highlight.exerciseId, "bench")
+        XCTAssertEqual(highlight.kind, .bestSet(weightKg: 85, reps: 5))
     }
 
-    func testNoHighlightForFlatOrFallingLiftsOrASingleSession() {
-        let since = t0.addingTimeInterval(-86_400 * 30)
-        XCTAssertNil(ProgressHighlight.best(from: [session(daysAgo: 5, [("bench", "Bench", 80, 5)])], since: since))
-        XCTAssertNil(ProgressHighlight.best(from: [
-            session(daysAgo: 10, [("bench", "Bench", 80, 5)]),
-            session(daysAgo: 5, [("bench", "Bench", 75, 5)]),
-        ], since: since))
+    func testASteadyLongTrendIsShownAsProgress() throws {
+        // 12 sessions over ~16 weeks, +1 kg each: a trend StrengthTrend backs.
+        let sessions = (0..<12).map { i in
+            session(daysAgo: Double(112 - i * 10), [("squat", "Squat", 100 + Double(i * 3), 5)])
+        }
+        let highlight = try XCTUnwrap(ProgressHighlight.best(
+            from: sessions, recentSince: t0.addingTimeInterval(-86_400 * 42), trendSince: t0.addingTimeInterval(-86_400 * 182)
+        ))
+        guard case .progressing(let rate) = highlight.kind else { return XCTFail("expected a trend, got \(highlight.kind)") }
+        XCTAssertGreaterThan(rate, 0)
+        XCTAssertEqual(highlight.series.count, 12)
     }
 
-    func testHighlightIgnoresWarmUpsBodyweightAndUnfinishedSessions() {
-        let since = t0.addingTimeInterval(-86_400 * 30)
+    func testFlatButNoisySeriesIsNotProgress() throws {
+        let noise: [Double] = [100, 108, 94, 104, 97, 110, 92, 103, 99, 106, 95, 101]
+        let sessions = noise.enumerated().map { i, kg in
+            session(daysAgo: Double(112 - i * 10), [("squat", "Squat", kg, 5)])
+        }
+        let highlight = try XCTUnwrap(ProgressHighlight.best(
+            from: sessions, recentSince: t0.addingTimeInterval(-86_400 * 42), trendSince: t0.addingTimeInterval(-86_400 * 182)
+        ))
+        if case .progressing = highlight.kind { XCTFail("noise is not a trend") }
+    }
+
+    func testHeavyAndVolumeDaysAreNeverOneSeries() throws {
+        // Bench on a volume day (60 x 12) and a heavy day (90 x 4) on
+        // alternating sessions, each flat. Pooled, their e1RMs zig-zag;
+        // ordered volume-first then heavy-last it would read as a big gain.
+        var sessions: [WorkoutSession] = []
+        for i in 0..<12 {
+            var s = session(daysAgo: Double(112 - i * 9),
+                            i.isMultiple(of: 2) ? [("bench", "Bench", 60, 12)] : [("bench", "Bench", 90, 4)])
+            s.exerciseLogs[0].plannedExerciseId = i.isMultiple(of: 2) ? "slot-volume" : "slot-heavy"
+            sessions.append(s)
+        }
+        let highlight = try XCTUnwrap(ProgressHighlight.best(
+            from: sessions, recentSince: t0.addingTimeInterval(-86_400 * 42), trendSince: t0.addingTimeInterval(-86_400 * 182)
+        ))
+        if case .progressing = highlight.kind { XCTFail("two flat slots are not a trend") }
+    }
+
+    func testBestSetIgnoresWarmUpsBodyweightAndUnfinishedSessions() {
+        let recent = t0.addingTimeInterval(-86_400 * 30)
+        let trend = t0.addingTimeInterval(-86_400 * 182)
         XCTAssertNil(ProgressHighlight.best(from: [
             session(daysAgo: 10, [("bench", "Bench", 40, 8)], setType: .warmUp),
-            session(daysAgo: 5, [("bench", "Bench", 60, 8)], setType: .warmUp),
-        ], since: since))
+        ], recentSince: recent, trendSince: trend))
         XCTAssertNil(ProgressHighlight.best(from: [
             session(daysAgo: 10, [("pullup", "Pull-up", 0, 8)]),
-            session(daysAgo: 5, [("pullup", "Pull-up", 0, 12)]),
-        ], since: since))
+        ], recentSince: recent, trendSince: trend))
         XCTAssertNil(ProgressHighlight.best(from: [
-            session(daysAgo: 10, [("bench", "Bench", 80, 5)]),
             session(daysAgo: 5, [("bench", "Bench", 90, 5)], status: .inProgress),
-        ], since: since))
+        ], recentSince: recent, trendSince: trend))
     }
 }

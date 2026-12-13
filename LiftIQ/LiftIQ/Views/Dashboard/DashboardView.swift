@@ -19,6 +19,8 @@ struct DashboardView: View {
     /// is gone, since SwiftUI shows one sheet at a time.
     @State private var pendingAdapt: WorkoutAdaptationKind?
     @State private var showingExercises = false
+    /// The weekly check-in's quiet row, when today's change holds the slot.
+    @State private var showingCheckIn = false
 
     private var unitSystem: UnitSystem {
         dependencies.authService.currentUser?.profile.unitSystem ?? .imperial
@@ -352,10 +354,7 @@ struct DashboardView: View {
     @ViewBuilder
     private var coachSlot: some View {
         let plan = dependencies.workoutService.activePlan
-        switch viewModel.coachSlot(
-            weeklyCheckInVisible: weeklyCheckIn.state != .hidden,
-            deloadWeek: plan?.deloadWeek
-        ) {
+        switch currentCoachSlot {
         case .blockReview:
             if let review = viewModel.blockReview, let plan {
                 BlockReviewCard(
@@ -423,26 +422,44 @@ struct DashboardView: View {
         }
     }
 
+    private var currentCoachSlot: TodayPlan.CoachSlot {
+        viewModel.coachSlot(weeklyCheckInVisible: weeklyCheckIn.state != .hidden)
+    }
+
     /// The default coach line: today's weight increase.
     private func progressionCoach(_ change: PlanSlotSuggestion) -> some View {
         let name = exerciseName(change.planned.exerciseId)
-        let newWeight = change.suggestion.suggestedWeight.asWeight(unit: unitSystem)
-        var previous = "\(change.planned.repsMax) reps"
-        var delta = ""
+        let newKg = change.suggestion.suggestedWeight
+        let newWeight = newKg.asWeight(unit: unitSystem)
+        var headline = "\(name) goes up."
+        var message: String
         if case .increase(let previousTopKg) = change.suggestion.reason {
-            previous += " at \(previousTopKg.asWeight(unit: unitSystem))"
-            let up = change.suggestion.suggestedWeight - previousTopKg
-            if up > 0 { delta = "Up \(up.asWeight(unit: unitSystem)) on \(name)." }
+            let increment = dependencies.authService.currentUser?.profile.effectiveWeightIncrements
+                .increment(for: dependencies.exerciseService.exercises.first { $0.id == change.planned.exerciseId })
+                ?? WeightIncrements.standard.increment(for: nil)
+            if newKg > previousTopKg + increment + 0.001 {
+                // The recent-best floor, not a bump: after a light session the
+                // suggestion returns to what the lifter recently handled.
+                // A 20 kg "bump" with a joke is the wrong message.
+                headline = "Back to \(newWeight) on \(name)."
+                message = "Back to **\(newWeight)**, your recent best. Last time at \(previousTopKg.asWeight(unit: unitSystem)) was a light one."
+            } else {
+                headline = "Up \((newKg - previousTopKg).asWeight(unit: unitSystem)) on \(name)."
+                message = CoachVoice.weightUp(
+                    exercise: name,
+                    earnedWith: "The top of the range at \(previousTopKg.asWeight(unit: unitSystem))",
+                    newWeight: newWeight,
+                    seed: change.planned.id + newWeight
+                )
+            }
+        } else {
+            message = "Today it's **\(newWeight)** on \(name)."
         }
-        var message = CoachVoice.weightUp(
-            exercise: name, earnedWith: previous, newWeight: newWeight,
-            seed: change.planned.id + newWeight
-        )
         let others = viewModel.todaysIncreases.count - 1
         if others > 0 {
             message += " \(others) more lift\(others == 1 ? "" : "s") go\(others == 1 ? "es" : "") up too."
         }
-        return CoachBlock(headline: delta.isEmpty ? "\(name) goes up." : delta, message: message)
+        return CoachBlock(headline: headline, message: message)
     }
 
     private func exerciseName(_ id: String) -> String {
@@ -474,6 +491,7 @@ struct DashboardView: View {
         let planned = workout.exerciseGroups.flatMap(\.exercises)
         let weights = TodayPlan.suggestedWeights(in: viewModel.slotSuggestions, dayId: workout.id)
         let increased = Set(viewModel.todaysIncreases.map(\.planned.id))
+        // In a deload week todaysIncreases is empty, so nothing is arrowed.
         return VStack(spacing: 0) {
             ForEach(Array(planned.enumerated()), id: \.element.id) { index, item in
                 HexListRow(
@@ -576,11 +594,18 @@ struct DashboardView: View {
                 )
             }
             VStack(spacing: LiftLayout.space8) {
-                Button("Resume workout") { resume(session) }
-                    .buttonStyle(.liftFilled)
+                // After hours, finishing at the last set is the likely right
+                // call (the coach block says so), so it takes the primary.
+                if isStale && session.lastCompletedSetAt != nil {
+                    Button("Finish at last set") { Task { await finishStale() } }
+                        .buttonStyle(.liftFilled)
+                } else {
+                    Button("Resume workout") { resume(session) }
+                        .buttonStyle(.liftFilled)
+                }
                 QuietActionRow {
                     if isStale && session.lastCompletedSetAt != nil {
-                        Button("Finish at last set") { Task { await finishStale() } }
+                        Button("Resume") { resume(session) }
                     }
                     if isStale {
                         Button("Discard", role: .destructive) { showDiscardConfirmation = true }
@@ -640,6 +665,16 @@ struct DashboardView: View {
                 }
             }
             selectedDaySummary
+            if weeklyCheckIn.state != .hidden && currentCoachSlot != .weeklyCheckIn {
+                Button(showingCheckIn ? "Hide weekly check-in" : "Weekly check-in") {
+                    withAnimation(.easeOut(duration: 0.2)) { showingCheckIn.toggle() }
+                }
+                .buttonStyle(QuietActionButtonStyle(color: .liftAccent))
+                if showingCheckIn {
+                    WeeklyCheckInCard(viewModel: weeklyCheckIn)
+                        .transition(.opacity)
+                }
+            }
         }
     }
 
@@ -749,29 +784,46 @@ struct DashboardView: View {
 
     // MARK: Progress highlight
 
+    /// A trend only when `StrengthTrend` is confident; otherwise the best
+    /// set lately, a fact (see `ProgressHighlight`).
+    @ViewBuilder
     private func progressHighlight(_ highlight: ProgressHighlight) -> some View {
-        VStack(alignment: .leading, spacing: LiftLayout.space8) {
-            SectionLabel("Progress")
-            HStack(alignment: .bottom, spacing: LiftLayout.space16) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(highlight.exerciseName)
-                        .hexStyle(.body)
-                        .foregroundStyle(Color.liftText)
-                    Text(highlight.latestKg.asWeight(unit: unitSystem))
-                        .hexStyle(.numeralM)
-                        .foregroundStyle(Color.liftText)
-                    Text("+\(highlight.changeKg.asWeight(unit: unitSystem)) est. max this block")
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
+        switch highlight.kind {
+        case .progressing(let annualRate):
+            VStack(alignment: .leading, spacing: LiftLayout.space8) {
+                SectionLabel("Progress")
+                HStack(alignment: .bottom, spacing: LiftLayout.space16) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(highlight.exerciseName)
+                            .hexStyle(.body)
+                            .foregroundStyle(Color.liftText)
+                        Text(highlight.latestKg.asWeight(unit: unitSystem))
+                            .hexStyle(.numeralM)
+                            .foregroundStyle(Color.liftText)
+                        Text("Estimated max trending up, about +\(Int((annualRate * 100).rounded()))% a year")
+                            .font(.system(.subheadline, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Spacer(minLength: 0)
+                    Sparkline(values: highlight.series)
+                        .stroke(Color.liftAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                        .frame(width: 96, height: 40)
+                        .accessibilityHidden(true)
                 }
-                Spacer(minLength: 0)
-                Sparkline(values: highlight.series)
-                    .stroke(Color.liftAccent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                    .frame(width: 96, height: 40)
-                    .accessibilityHidden(true)
             }
+            .accessibilityElement(children: .combine)
+        case .bestSet(let weightKg, let reps):
+            VStack(alignment: .leading, spacing: LiftLayout.space8) {
+                SectionLabel(viewModel.blockProgress == nil ? "Best set lately" : "Best set this block")
+                Text(highlight.exerciseName)
+                    .hexStyle(.body)
+                    .foregroundStyle(Color.liftText)
+                Text("\(weightKg.asWeight(unit: unitSystem)) × \(reps)")
+                    .hexStyle(.numeralM)
+                    .foregroundStyle(Color.liftText)
+            }
+            .accessibilityElement(children: .combine)
         }
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: Loading
