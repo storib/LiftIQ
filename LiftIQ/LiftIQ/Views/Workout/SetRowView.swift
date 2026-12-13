@@ -1,332 +1,364 @@
 import SwiftUI
 
-struct SetRowView: View {
-    @Environment(\.colorScheme) private var colorScheme
+// MARK: - Set table row
 
-    let exerciseLogIndex: Int
-    let setIndex: Int
-    let setNumber: Int
+/// One row of the set table: label, weight, reps (or seconds), status ring.
+/// Done rows are muted with a filled check, the current row is accent,
+/// future rows are dimmed and show the target. Values arrive formatted —
+/// the card works out what each state shows.
+struct SetRowView: View {
+    enum RowState {
+        case done
+        case current
+        case upcoming
+    }
+
     let setType: SetType
-    @Binding var weightText: String
-    @Binding var repsText: String
-    @Binding var rpeText: String
-    /// Seconds held, for timed exercises. Replaces the reps column when
-    /// `tracksTime` is set; both bindings exist because the two values are
-    /// stored separately on the set log.
-    @Binding var durationText: String
-    let previousWeight: Double?
-    let previousReps: Int?
-    let previousDuration: Int?
-    /// Suggested values (progression weight, warm-up ramp) in display units,
-    /// ghosted ahead of the previous-session values. Tapping ✓ adopts them.
-    let suggestedWeight: String?
-    let suggestedReps: String?
-    let suggestedDuration: String?
-    /// Plan-prescribed reps (or seconds held), ghosted when there is no
-    /// previous session to repeat (first workout of a new program). Tapping
-    /// ✓ adopts it.
-    let targetReps: Int?
-    /// The exercise is measured in seconds held, not reps.
-    let tracksTime: Bool
-    /// A weight is optional here: bodyweight and band work complete on reps
-    /// (or time) alone, and anything typed is added load.
-    let weightIsOptional: Bool
-    /// What to show in an empty weight field when none is needed — "BW" for
-    /// bodyweight movements, a dash for band work that has no kg at all.
-    let weightPlaceholder: String?
-    let unitSystem: UnitSystem
-    let isCompleted: Bool
+    let setNumber: Int
+    /// Nil hides the weight column (bodyweight/band work with no load).
+    let weightText: String?
+    let valueText: String
+    let state: RowState
     let isPersonalRecord: Bool
-    var focusedField: FocusState<SetFieldFocus?>.Binding
-    let onComplete: () -> Void
-    let onUncomplete: () -> Void
+    /// "reps" or "seconds", for VoiceOver.
+    let valueUnit: String
+    let onSelect: () -> Void
+    let onToggleComplete: () -> Void
     let onSetTypeChange: (SetType) -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            // Set number / type label
+        HStack(spacing: LiftLayout.space12) {
             Menu {
                 ForEach(SetType.allCases) { type in
                     Button {
                         onSetTypeChange(type)
                     } label: {
-                        Label(type.displayName, systemImage: type == setType ? "checkmark" : "")
+                        if type == setType {
+                            Label(type.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(type.displayName)
+                        }
                     }
                 }
             } label: {
-                Text(setLabel)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(setLabelColor)
-                    .frame(width: 32)
-                    // Hit-area expansion only; the glyph and column width stay as-is.
-                    .frame(minHeight: 44)
+                Text(label)
+                    .font(.system(.footnote, weight: .semibold))
+                    .foregroundStyle(labelColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(width: 56, alignment: .leading)
+                    .frame(minHeight: LiftLayout.minTouchTarget)
                     .contentShape(Rectangle())
             }
+            .accessibilityLabel("\(accessibilityName), set type")
+            .accessibilityHint("Changes whether this is a warm-up, working, drop or failure set")
 
-            // Weight input
-            inputSurface(width: 60, field: .weight) {
-                ZStack {
-                    if weightText.isEmpty, let suggested = suggestedWeight, !suggested.isEmpty {
-                        ghostText(suggested)
-                    } else if weightText.isEmpty, let prev = previousWeight, prev > 0 {
-                        ghostText(prev.formatted())
-                    } else if weightText.isEmpty, let weightPlaceholder {
-                        // Unloaded movements need no weight; typing one
-                        // records *added* load (dip belt, vest).
-                        ghostText(weightPlaceholder)
-                    }
-                    TextField("", text: $weightText)
-                        .keyboardType(.decimalPad)
-                        .font(.subheadline)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .focused(focusedField, equals: focusTarget(.weight))
-                        .accessibilityLabel(weightIsOptional ? "Added weight, optional" : "Weight")
-                }
+            if let weightText {
+                Text(weightText)
+                    .hexStyle(.numeralM)
+                    .foregroundStyle(valueColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Text(UnitConversionService.weightLabel(for: unitSystem))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            Text(valueText)
+                .hexStyle(.numeralM)
+                .foregroundStyle(valueColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .frame(width: 18)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-            // Reps input — or seconds held, for timed exercises. Both use
-            // the `.reps` focus slot so the keyboard's prev/next chain is
-            // unchanged.
-            if tracksTime {
-                holdInput
-            } else {
-                repsInput
-            }
-
-            // RPE input (only for working sets)
-            if setType == .working {
-                inputSurface(width: 36, horizontalPadding: 6, field: .rpe) {
-                    TextField("RPE", text: $rpeText)
-                        .keyboardType(.decimalPad)
-                        .font(.caption)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .focused(focusedField, equals: focusTarget(.rpe))
-                        .accessibilityLabel("RPE")
-                }
-            } else {
-                Spacer()
-                    .frame(width: 48)
-            }
-
-            Spacer()
-
-            // Completion checkbox
-            Button {
-                if isCompleted {
-                    onUncomplete()
-                } else {
-                    onComplete()
-                }
-            } label: {
-                Image(systemName: checkboxIcon)
+            Button(action: onToggleComplete) {
+                Image(systemName: ringIcon)
                     .font(.title3)
-                    .foregroundStyle(checkboxColor)
-                    // 44pt hit area without growing the glyph; trailing alignment
-                    // keeps the icon lined up with the header's checkmark column.
-                    .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                    .foregroundStyle(ringColor)
+                    .frame(width: LiftLayout.minTouchTarget, height: LiftLayout.minTouchTarget, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(isCompleted ? "Mark set \(setNumber) incomplete" : "Complete set \(setNumber)")
-            .accessibilityValue(checkboxAccessibilityValue)
+            .accessibilityLabel(state == .done ? "Mark \(accessibilityName) incomplete" : "Complete \(accessibilityName)")
+            .accessibilityValue(accessibilityValue)
         }
-        .padding(.horizontal, 12)
-        // No vertical padding: the 44pt tap targets set the row height, which
-        // keeps the row at the same overall height it had before.
-        .background(rowBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(rowStrokeColor, lineWidth: 1)
-        )
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isCompleted)
-        // Stopgap for accessibility sizes: the fixed-width numeric columns clip
-        // digits past xxLarge, so clamp the row and let minimumScaleFactor
-        // absorb the rest until the row is rebuilt as a Grid.
+        .frame(minHeight: LiftLayout.minTouchTarget)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if state == .upcoming { onSelect() }
+        }
+        .opacity(state == .upcoming ? 0.55 : 1)
+        .animation(.easeOut(duration: 0.3), value: state)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Log this set next") {
+            if state == .upcoming { onSelect() }
+        }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
-    private var repsInput: some View {
-        inputSurface(width: 44, field: .reps) {
-            ZStack {
-                if repsText.isEmpty, let suggested = suggestedReps, !suggested.isEmpty {
-                    ghostText(suggested)
-                } else if repsText.isEmpty, let prev = previousReps, prev > 0 {
-                    ghostText("\(prev)")
-                } else if repsText.isEmpty, let target = targetReps, target > 0 {
-                    ghostText("\(target)")
-                }
-                TextField("", text: $repsText)
-                    .keyboardType(.numberPad)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .focused(focusedField, equals: focusTarget(.reps))
-                    .accessibilityLabel("Reps")
-            }
-        }
-    }
-
-    /// Seconds-held column. Ghosts the progression target, then the
-    /// previous session's hold, then the plan's prescription — the same
-    /// priority order ✓ adopts in `completeSet`.
-    private var holdInput: some View {
-        inputSurface(width: 44, field: .reps) {
-            ZStack {
-                if durationText.isEmpty, let ghost = holdGhost {
-                    ghostText(ghost)
-                }
-                TextField("", text: $durationText)
-                    .keyboardType(.numberPad)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .focused(focusedField, equals: focusTarget(.reps))
-                    .accessibilityLabel("Seconds held")
-            }
-        }
-    }
-
-    /// Ghosted suggestion behind an empty field: never read aloud, and
-    /// scaled down rather than clipped at larger text sizes.
-    private func ghostText(_ value: String) -> some View {
-        Text(value)
-            .foregroundStyle(.tertiary)
-            .font(.subheadline)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .accessibilityHidden(true)
-    }
-
-    private var holdGhost: String? {
-        if let suggestedDuration, !suggestedDuration.isEmpty { return suggestedDuration }
-        if let previousDuration, previousDuration > 0 { return "\(previousDuration)" }
-        if let targetReps, targetReps > 0 { return "\(targetReps)" }
-        return nil
-    }
-
-    // MARK: - Computed Helpers
-
-    private func focusTarget(_ field: SetFieldFocus.Field) -> SetFieldFocus {
-        SetFieldFocus(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, field: field)
-    }
-
-    private func inputSurface<Content: View>(
-        width: CGFloat,
-        horizontalPadding: CGFloat = 8,
-        field: SetFieldFocus.Field,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        let isFocused = focusedField.wrappedValue == focusTarget(field)
-        return content()
-            .frame(width: width)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, 6)
-            .background(inputBackground(isFocused: isFocused))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(inputBorder(isFocused: isFocused), lineWidth: isFocused ? 1.5 : 1)
-            }
-            .shadow(
-                color: inputShadow(isFocused: isFocused),
-                radius: isFocused ? 4 : 2,
-                y: isFocused ? 2 : 1
-            )
-            .animation(.easeOut(duration: 0.16), value: isFocused)
-    }
-
-    private func inputBackground(isFocused: Bool) -> Color {
-        if isFocused { return Color.accentColor.opacity(colorScheme == .dark ? 0.16 : 0.08) }
-        return colorScheme == .dark
-            ? Color.white.opacity(0.07)
-            : Color(.tertiarySystemBackground)
-    }
-
-    private func inputBorder(isFocused: Bool) -> Color {
-        if isFocused { return Color.accentColor.opacity(0.8) }
-        return colorScheme == .dark
-            ? Color.white.opacity(0.13)
-            : Color.black.opacity(0.06)
-    }
-
-    private func inputShadow(isFocused: Bool) -> Color {
-        if isFocused { return Color.accentColor.opacity(colorScheme == .dark ? 0.24 : 0.14) }
-        return Color.black.opacity(colorScheme == .dark ? 0.32 : 0.08)
-    }
-
-    private var checkboxAccessibilityValue: String {
-        if isPersonalRecord { return "Completed, personal record" }
-        return isCompleted ? "Completed" : "Not completed"
-    }
-
-    private var setLabel: String {
+    private var label: String {
         switch setType {
-        case .warmUp: return "W"
-        case .dropSet: return "D"
-        case .failureSet: return "F"
+        case .warmUp: return "W\(setNumber)"
+        case .dropSet: return "Drop"
+        case .failureSet: return "Failure"
         case .working: return "\(setNumber)"
         }
     }
 
-    private var setLabelColor: Color {
+    private var accessibilityName: String {
         switch setType {
-        case .warmUp: return Color.warmUpSet
-        case .dropSet: return Color.liftWarning
-        case .failureSet: return Color.liftDanger
-        case .working: return .primary
+        case .warmUp: return "warm-up \(setNumber)"
+        case .dropSet: return "drop set"
+        case .failureSet: return "failure set"
+        case .working: return "set \(setNumber)"
         }
     }
 
-    private var checkboxIcon: String {
-        if isPersonalRecord { return "star.circle.fill" }
-        return isCompleted ? "checkmark.circle.fill" : "circle"
-    }
-
-    private var checkboxColor: Color {
-        if isPersonalRecord { return Color.liftPR }
-        return isCompleted ? Color.liftSuccess : .secondary
-    }
-
-    private var rowBackground: AnyShapeStyle {
-        if isPersonalRecord {
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [Color.liftPR.opacity(0.14), Color.liftPR.opacity(0.06)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
+    private var accessibilityValue: String {
+        let figures = [weightText, "\(valueText) \(valueUnit)"].compactMap { $0 }.joined(separator: ", ")
+        switch state {
+        case .done: return isPersonalRecord ? "Completed, personal record, \(figures)" : "Completed, \(figures)"
+        case .current: return "Up now, \(figures)"
+        case .upcoming: return "Target \(figures)"
         }
-        if isCompleted {
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [Color.liftSuccess.opacity(0.12), Color.liftSuccess.opacity(0.05)],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-            )
-        }
-        if setType == .warmUp { return AnyShapeStyle(Color.warmUpSet.opacity(0.1)) }
-        return AnyShapeStyle(Color.clear)
     }
 
-    private var rowStrokeColor: Color {
-        if isPersonalRecord { return Color.liftPR.opacity(0.25) }
-        if isCompleted { return Color.liftSuccess.opacity(0.2) }
-        return .clear
+    private var labelColor: Color {
+        switch state {
+        case .current: return Color.accentColor
+        case .done, .upcoming: return Color.liftTextMuted
+        }
+    }
+
+    private var valueColor: Color {
+        switch state {
+        case .current: return Color.accentColor
+        case .done, .upcoming: return Color.liftTextMuted
+        }
+    }
+
+    private var ringIcon: String {
+        guard state == .done else { return "circle" }
+        return isPersonalRecord ? "star.circle.fill" : "checkmark.circle.fill"
+    }
+
+    private var ringColor: Color {
+        switch state {
+        case .done, .current: return Color.accentColor
+        case .upcoming: return Color.liftLine
+        }
+    }
+}
+
+// MARK: - Current-set panel
+
+/// The next set, made the biggest thing on screen: title and hint, weight
+/// and reps (or seconds) in Numeral XL with round steppers, the optional RPE
+/// row, Complete set, then the quiet actions passed in.
+///
+/// Suggested numbers are the ghost layer (`ghostInput`) in accent; once the
+/// lifter types or steps, the value is theirs (`setInputs`) and turns to
+/// text. Complete set adopts whatever is shown, exactly like ✓ always has.
+struct CurrentSetPanel<Actions: View>: View {
+    @Bindable var viewModel: WorkoutExecutionViewModel
+    let exerciseLogIndex: Int
+    let setIndex: Int
+    let trackingMode: TrackingMode
+    var focusedField: FocusState<SetFieldFocus?>.Binding
+    @ViewBuilder var actions: Actions
+
+    private var setLog: SetLog? {
+        let logs = viewModel.session.exerciseLogs
+        guard logs.indices.contains(exerciseLogIndex),
+              logs[exerciseLogIndex].sets.indices.contains(setIndex) else { return nil }
+        return logs[exerciseLogIndex].sets[setIndex]
+    }
+
+    var body: some View {
+        if let setLog {
+            panel(setLog)
+        }
+    }
+
+    private func panel(_ setLog: SetLog) -> some View {
+        let ghost = viewModel.ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        let hint = viewModel.setHint(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        let showsWeight = viewModel.showsWeight(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        let unitLabel = UnitConversionService.weightLabel(for: viewModel.unitSystem)
+
+        return VStack(alignment: .leading, spacing: LiftLayout.space24) {
+            VStack(alignment: .leading, spacing: LiftLayout.space4) {
+                Text(viewModel.setTitle(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex))
+                    .font(.system(.body, weight: .bold))
+                    .foregroundStyle(Color.liftText)
+                Text(hint)
+                    .hexStyle(.secondary)
+                    .foregroundStyle(hint == "Edited" ? Color.liftText : Color.liftTextMuted)
+            }
+
+            HStack(alignment: .top, spacing: LiftLayout.space16) {
+                if showsWeight {
+                    numberColumn(
+                        field: .weight,
+                        text: $viewModel.setInputs[setId: setLog.id].weight,
+                        ghost: ghost.weight,
+                        unit: trackingMode.requiresWeight ? unitLabel : "\(unitLabel) added",
+                        keyboard: .decimalPad,
+                        name: trackingMode.requiresWeight ? "Weight" : "Added weight",
+                        step: { viewModel.stepWeight(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, direction: $0) }
+                    )
+                }
+                if trackingMode.tracksTime {
+                    numberColumn(
+                        field: .reps,
+                        text: $viewModel.setInputs[setId: setLog.id].duration,
+                        ghost: ghost.duration,
+                        unit: "seconds",
+                        keyboard: .numberPad,
+                        name: "Seconds held",
+                        step: { viewModel.stepDuration(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, direction: $0) }
+                    )
+                } else {
+                    numberColumn(
+                        field: .reps,
+                        text: $viewModel.setInputs[setId: setLog.id].reps,
+                        ghost: ghost.reps,
+                        unit: "reps",
+                        keyboard: .numberPad,
+                        name: "Reps",
+                        step: { viewModel.stepReps(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, direction: $0) }
+                    )
+                }
+            }
+
+            if !showsWeight {
+                // Bodyweight and band work: no weight column until the
+                // lifter adds load (dip belt, vest).
+                Button("+ Add load") {
+                    Haptics.selection()
+                    viewModel.stepWeight(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, direction: 1)
+                }
+                .buttonStyle(.quietAction)
+                .frame(maxWidth: .infinity)
+                .accessibilityHint("Adds weight on top of bodyweight")
+            }
+
+            if viewModel.logsRPE {
+                rpeRow(setLog)
+            }
+
+            VStack(spacing: LiftLayout.space8) {
+                Button(trackingMode.tracksTime ? "Complete hold" : "Complete set") {
+                    focusedField.wrappedValue = nil
+                    Task {
+                        await viewModel.completeSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                    }
+                }
+                .buttonStyle(.liftFilled)
+                .accessibilityHint("Logs the numbers shown")
+
+                actions
+            }
+        }
+        .padding(LiftLayout.blockPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.liftSurface)
+        .clipShape(RoundedRectangle(cornerRadius: LiftLayout.panelRadius))
+    }
+
+    // MARK: Numbers
+
+    private func numberColumn(
+        field: SetFieldFocus.Field,
+        text: Binding<String>,
+        ghost: String,
+        unit: String,
+        keyboard: UIKeyboardType,
+        name: String,
+        step: @escaping (Int) -> Void
+    ) -> some View {
+        let target = SetFieldFocus(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex, field: field)
+        let isEmpty = text.wrappedValue.isEmpty
+        return VStack(spacing: LiftLayout.space8) {
+            ZStack {
+                if isEmpty {
+                    // The coach's suggestion: accent means "tap Complete to
+                    // accept it".
+                    Text(ghost.isEmpty ? "\u{2013}" : ghost)
+                        .hexStyle(.numeralXL)
+                        .foregroundStyle(ghost.isEmpty ? Color.liftTextMuted : Color.accentColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .contentTransition(.numericText())
+                        .accessibilityHidden(true)
+                }
+                TextField("", text: text)
+                    .keyboardType(keyboard)
+                    .hexStyle(.numeralXL)
+                    .foregroundStyle(Color.liftText)
+                    .multilineTextAlignment(.center)
+                    .focused(focusedField, equals: target)
+                    .accessibilityLabel(name)
+                    .accessibilityValue(isEmpty ? (ghost.isEmpty ? "Empty" : "\(ghost), suggested") : text.wrappedValue)
+            }
+            .frame(maxWidth: .infinity, minHeight: 84)
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField.wrappedValue = target }
+
+            Text(unit)
+                .hexStyle(.secondary)
+                .foregroundStyle(Color.liftTextMuted)
+
+            HStack(spacing: LiftLayout.space12) {
+                stepperButton(systemImage: "minus", label: "Less \(name.lowercased())") { step(-1) }
+                stepperButton(systemImage: "plus", label: "More \(name.lowercased())") { step(1) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func stepperButton(systemImage: String, label: String, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(.snappy(duration: 0.2)) { action() }
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(.body, weight: .semibold))
+                .foregroundStyle(Color.liftText)
+                .frame(width: LiftLayout.minTouchTarget, height: LiftLayout.minTouchTarget)
+                .overlay(Circle().strokeBorder(Color.liftLine, lineWidth: 1))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    // MARK: RPE
+
+    private func rpeRow(_ setLog: SetLog) -> some View {
+        let current = Double(viewModel.setInputs[setLog.id]?.rpe ?? "").map { Int($0.rounded()) }
+        return VStack(alignment: .leading, spacing: LiftLayout.space8) {
+            Text("RPE, optional")
+                .hexStyle(.label)
+                .foregroundStyle(Color.liftTextMuted)
+            HStack(spacing: LiftLayout.space8) {
+                ForEach(WorkoutPreferences.rpeOptions, id: \.self) { value in
+                    let selected = current == value
+                    Button {
+                        Haptics.selection()
+                        viewModel.setRPE(value, exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                    } label: {
+                        Text("\(value)")
+                            .hexStyle(.numeralM)
+                            .foregroundStyle(selected ? Color.liftBackground : Color.liftText)
+                            .frame(width: LiftLayout.minTouchTarget, height: LiftLayout.minTouchTarget)
+                            .background(Circle().fill(selected ? Color.liftSecondary : Color.clear))
+                            .overlay(Circle().strokeBorder(selected ? Color.clear : Color.liftLine, lineWidth: 1))
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("RPE \(value)")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
     }
 }

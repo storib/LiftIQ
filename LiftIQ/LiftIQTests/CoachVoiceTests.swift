@@ -16,6 +16,7 @@ final class CoachVoiceTests: XCTestCase {
             CoachVoice.afterSet(.topOfRange, logged: "140 lb × 10", seed: seed),
             CoachVoice.afterSet(.inRange, logged: "140 lb × 9", seed: seed),
             CoachVoice.afterSet(.belowRange, logged: "140 lb × 6", seed: seed),
+            CoachVoice.personalRecord(exercise: "Bench", record: "140 lb × 10", seed: seed),
             CoachVoice.warmUpDone(seed: seed),
             CoachVoice.exerciseFinished(exercise: "Bench", allSetsHit: true, seed: seed),
             CoachVoice.exerciseFinished(exercise: "Bench", allSetsHit: false, seed: seed),

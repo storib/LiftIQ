@@ -91,6 +91,15 @@ enum CoachVoice {
         }
     }
 
+    /// A personal record. `record` e.g. "140 lb × 10" or "45s hold".
+    static func personalRecord(exercise: String, record: String, seed: String) -> String {
+        pick([
+            "**\(record)** on \(exercise). New personal best. Write that down.",
+            "New best on \(exercise): **\(record)**. Nobody saw that coming except me.",
+            "\(exercise), **\(record)**. That's a record. Quietly impressive.",
+        ], seed: seed)
+    }
+
     static func warmUpDone(seed: String) -> String {
         pick([
             "Warm-up done. Now the real ones.",
