@@ -153,9 +153,11 @@ enum WorkoutFocus {
 
     // MARK: - Steppers
 
-    /// One weight tap: 5 lb or 2.5 kg.
-    static func weightStep(for unit: UnitSystem) -> Double {
-        unit == .metric ? 2.5 : 5
+    /// One weight tap: the lifter's saved increment for this equipment, as
+    /// the nearest plate-realistic step in the display unit (5 lb / 2.5 kg
+    /// with the defaults).
+    static func weightStep(incrementKg: Double, unit: UnitSystem) -> Double {
+        WeightIncrements.displayStep(incrementKg, unit: unit)
     }
 
     static let repStep = 1
