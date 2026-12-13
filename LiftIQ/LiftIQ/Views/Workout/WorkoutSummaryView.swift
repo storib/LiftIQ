@@ -409,14 +409,14 @@ struct WorkoutSummaryView: View {
                 .padding(.vertical, 14)
                 .background(
                     LinearGradient(
-                        colors: [Color.accentColor, Color.accentColor.opacity(0.82)],
+                        colors: [Color.liftButtonFill, Color.liftButtonFill],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
                 .foregroundStyle(.white)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
-                .shadow(color: Color.accentColor.opacity(0.3), radius: 10, y: 5)
+                .shadow(color: Color.liftButtonFill.opacity(0.3), radius: 10, y: 5)
         }
         .padding(.horizontal)
         .padding(.bottom, 20)

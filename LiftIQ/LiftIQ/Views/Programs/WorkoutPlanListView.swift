@@ -60,6 +60,7 @@ struct WorkoutPlanListView: View {
                 planPendingDeletion = indexSet.compactMap { plans.indices.contains($0) ? plans[$0] : nil }.first
             }
         }
+        .hexListBackground()
         .navigationTitle("Programs")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

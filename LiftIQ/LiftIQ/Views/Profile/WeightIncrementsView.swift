@@ -38,6 +38,7 @@ struct WeightIncrementsView: View {
                 }
             }
         }
+        .hexListBackground()
         .navigationTitle("Weight Increments")
         .navigationBarTitleDisplayMode(.inline)
         .disabled(isSaving)

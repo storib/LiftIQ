@@ -50,6 +50,8 @@ extension Font {
 /// The eleven text styles of the Hexbar spec.
 enum HexTextStyle: CaseIterable {
     /// 64, display bold, uppercase. Workout name on Today, celebration headline.
+    /// The spec's 0.95 line height can't be set in SwiftUI; give long names
+    /// `lineLimit(2)` and a `minimumScaleFactor` instead.
     case displayXL
     /// 72, display bold, tabular. Weight and reps of the current set.
     case numeralXL
@@ -134,12 +136,6 @@ enum HexTextStyle: CaseIterable {
     var capsDynamicType: Bool {
         self == .displayXL || self == .numeralXL
     }
-
-    /// Display XL sets tight (0.95). SwiftUI has no line-height control, so
-    /// this is negative line spacing for multi-line headlines.
-    var lineSpacing: CGFloat {
-        self == .displayXL ? -size * 0.05 : 0
-    }
 }
 
 private struct HexStyleModifier: ViewModifier {
@@ -150,7 +146,6 @@ private struct HexStyleModifier: ViewModifier {
             .font(style.font)
             .tracking(style.size * style.trackingFraction)
             .textCase(style.isUppercase ? .uppercase : nil)
-            .lineSpacing(style.lineSpacing)
             .modifier(TabularDigits(enabled: style.usesTabularDigits))
             .modifier(DynamicTypeCap(enabled: style.capsDynamicType))
     }

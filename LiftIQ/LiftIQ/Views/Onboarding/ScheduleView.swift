@@ -32,7 +32,7 @@ struct ScheduleView: View {
                                     .font(.title3.bold())
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 16)
-                                    .background(viewModel.trainingDaysPerWeek == days ? Color.accentColor : Color(.secondarySystemBackground))
+                                    .background(viewModel.trainingDaysPerWeek == days ? Color.liftButtonFill : Color(.secondarySystemBackground))
                                     .foregroundStyle(viewModel.trainingDaysPerWeek == days ? .white : .primary)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                             }

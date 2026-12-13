@@ -26,6 +26,7 @@ struct AdaptPreviewSheet: View {
                 case .error(let message): errorSection(message)
                 }
             }
+            .hexListBackground()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

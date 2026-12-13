@@ -146,6 +146,16 @@ extension View {
     }
 }
 
+extension View {
+    /// Puts a List or Form on `liftBackground` instead of the system's
+    /// grouped near-black, so it doesn't sit next to the Hexbar surfaces as
+    /// a slightly different black.
+    func hexListBackground() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Color.liftBackground)
+    }
+}
+
 /// The primary button: full width, 58 pt, radius 16, white Body L Bold on
 /// `liftButtonFill` (or another fill that clears 4.5:1 with white). Scales
 /// to 98% while pressed. At most one per screen.

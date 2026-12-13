@@ -136,6 +136,7 @@ struct WorkoutDayDetailView: View {
                 }
             }
         }
+        .hexListBackground()
         .navigationTitle(workout.name)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

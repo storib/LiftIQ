@@ -174,6 +174,7 @@ struct ProfileView: View {
                 Text("Permanently removes your account, workout history, personal records, and all associated data. This cannot be undone.")
             }
         }
+        .hexListBackground()
         .navigationTitle("Profile")
         .sheet(isPresented: $showingGettingStarted) {
             GettingStartedView()
