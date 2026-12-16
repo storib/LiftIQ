@@ -93,7 +93,7 @@ enum WorkoutActivityStateBuilder {
         guard let current else {
             return WorkoutActivityAttributes.ContentState(
                 exerciseName: "All sets done",
-                setLabel: "Tap Finish in Hexbar",
+                setLabel: "Nice work. Tap Finish in Hexbar to save it.",
                 nextUpLabel: nil,
                 completedSets: completed,
                 totalSets: totalSets,
@@ -103,29 +103,47 @@ enum WorkoutActivityStateBuilder {
         }
 
         let log = session.exerciseLogs[current.logIndex]
-        let nextLabel: String? = next.map { nextRef in
+        let unit = UnitConversionService.weightLabel(for: unitSystem)
+        var nextLabel: String?
+        var nextTitle: String?
+        var nextWeight: String?
+        if let nextRef = next {
             let nextLog = session.exerciseLogs[nextRef.logIndex]
+            nextWeight = weightNumber(
+                setId: nextLog.sets[nextRef.setIndex].id, setInputs: setInputs, suggested: suggestedSetInputs
+            )
             if nextRef.logIndex == current.logIndex {
                 var label = "Next: \(setName(in: nextLog, setIndex: nextRef.setIndex))"
-                if let weight = weightText(setId: nextLog.sets[nextRef.setIndex].id, setInputs: setInputs, suggested: suggestedSetInputs, unitSystem: unitSystem) {
-                    label += " · \(weight)"
-                }
-                return label
+                if let nextWeight { label += " · \(nextWeight) \(unit)" }
+                nextLabel = label
+                nextTitle = "\(nextLog.exerciseName) · \(shortSetName(in: nextLog, setIndex: nextRef.setIndex))"
+            } else {
+                nextLabel = "Next: \(nextLog.exerciseName)"
+                nextTitle = nextLog.exerciseName
             }
-            return "Next: \(nextLog.exerciseName)"
         }
+
+        let detail = setDetail(
+            log: log, setIndex: current.setIndex, groups: groups,
+            setInputs: setInputs, suggested: suggestedSetInputs
+        )
+        let weight = weightNumber(
+            setId: log.sets[current.setIndex].id, setInputs: setInputs, suggested: suggestedSetInputs
+        )
 
         return WorkoutActivityAttributes.ContentState(
             exerciseName: log.exerciseName,
-            setLabel: setLabel(
-                log: log, setIndex: current.setIndex, groups: groups,
-                setInputs: setInputs, suggested: suggestedSetInputs, unitSystem: unitSystem
-            ),
+            setLabel: weight.map { "\(detail) · \($0) \(unit)" } ?? detail,
             nextUpLabel: nextLabel,
             completedSets: completed,
             totalSets: totalSets,
             restEndDate: rest.0,
-            restTotalSeconds: rest.1
+            restTotalSeconds: rest.1,
+            setDetail: detail,
+            weightValue: weight,
+            weightUnit: unit,
+            nextTitle: nextTitle,
+            nextWeightValue: nextWeight
         )
     }
 
@@ -140,13 +158,21 @@ enum WorkoutActivityStateBuilder {
         return "\(prefix) \(position) of \(sameType.count)"
     }
 
-    private static func setLabel(
+    /// "Set 3" / "Warm-up 2": `setName` without the count, for "Up next".
+    static func shortSetName(in log: ExerciseLog, setIndex: Int) -> String {
+        let set = log.sets[setIndex]
+        let sameType = log.sets.indices.filter { log.sets[$0].setType == set.setType }
+        let position = (sameType.firstIndex(of: setIndex) ?? 0) + 1
+        return "\(set.setType == .warmUp ? "Warm-up" : "Set") \(position)"
+    }
+
+    /// "Set 2 of 3 · 8-12 reps" — the set and its target, without the weight.
+    private static func setDetail(
         log: ExerciseLog,
         setIndex: Int,
         groups: [ExerciseGroup],
         setInputs: [String: SetInput],
-        suggested: [String: SetInput],
-        unitSystem: UnitSystem
+        suggested: [String: SetInput]
     ) -> String {
         var parts = [setName(in: log, setIndex: setIndex)]
         let set = log.sets[setIndex]
@@ -178,23 +204,20 @@ enum WorkoutActivityStateBuilder {
         } else if let reps = Int(suggested[set.id]?.reps ?? ""), reps > 0 {
             parts.append("\(reps) reps")
         }
-        if let weight = weightText(setId: set.id, setInputs: setInputs, suggested: suggested, unitSystem: unitSystem) {
-            parts.append(weight)
-        }
         return parts.joined(separator: " · ")
     }
 
-    /// Typed weight first, then the ghost; both are already display units.
-    private static func weightText(
+    /// "185" — typed weight first, then the ghost; both are already display
+    /// units. Nil for an unloaded set.
+    private static func weightNumber(
         setId: String,
         setInputs: [String: SetInput],
-        suggested: [String: SetInput],
-        unitSystem: UnitSystem
+        suggested: [String: SetInput]
     ) -> String? {
         let typed = Double(setInputs[setId]?.weight ?? "") ?? 0
         let ghost = Double(suggested[setId]?.weight ?? "") ?? 0
         let value = typed > 0 ? typed : ghost
         guard value > 0 else { return nil }
-        return "\(value.formatted(decimals: 1)) \(UnitConversionService.weightLabel(for: unitSystem))"
+        return value.formatted(decimals: 1)
     }
 }
