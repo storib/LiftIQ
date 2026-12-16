@@ -98,6 +98,8 @@
 		65E055F7BEF1357132AF88DF /* GettingStartedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7AB0FB2F08A5A32A2A1546A /* GettingStartedView.swift */; };
 		684D95D721CF7D18525E7542 /* ExperienceLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90EFF33B57A8E697C1BE5CCD /* ExperienceLevel.swift */; };
 		6AB438B8DA08A2970D4318A6 /* CoachSuggestionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEE133644D318ADB35D12547 /* CoachSuggestionTests.swift */; };
+		1F3B5D7092A4C6E8B0D2F4A1 /* BarlowCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1EBCF2769884E70BD59D0E71 /* BarlowCondensed-Bold.ttf */; };
+		2A4C6E8F0B1D3F5A7C9E1B32 /* BarlowCondensed-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 949358B8A38B1B57BAE2203B /* BarlowCondensed-SemiBold.ttf */; };
 		6ADD4C7CF3EE2BC11CF0AC45 /* BarlowCondensed-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1EBCF2769884E70BD59D0E71 /* BarlowCondensed-Bold.ttf */; };
 		6C0A539AD84DE20F6C8150B4 /* WorkoutAdaptation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C02EE8CF9848A2CAA0767D6 /* WorkoutAdaptation.swift */; };
 		6F9CD0F9358E8262648586FA /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = 174A5F33B9718E52FBFDD653 /* FirebaseAuth */; };
@@ -1079,6 +1081,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				9CD25028EE51D50296C56DF8 /* Assets.xcassets in Resources */,
+				1F3B5D7092A4C6E8B0D2F4A1 /* BarlowCondensed-Bold.ttf in Resources */,
+				2A4C6E8F0B1D3F5A7C9E1B32 /* BarlowCondensed-SemiBold.ttf in Resources */,
 				572F4661E509461BF974EE9E /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

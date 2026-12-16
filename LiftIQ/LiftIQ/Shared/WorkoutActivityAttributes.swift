@@ -17,6 +17,19 @@ struct WorkoutActivityAttributes: ActivityAttributes {
         /// Present only while resting.
         var restEndDate: Date?
         var restTotalSeconds: Int?
+        // Split-out pieces for the Hexbar layout, which sets the weight as
+        // the big number. Optional and last so a state encoded without them
+        // still decodes; the views fall back to `setLabel`/`nextUpLabel`.
+        /// "Set 2 of 3 · 8-12 reps": `setLabel` without the weight.
+        var setDetail: String? = nil
+        /// "185" — current set's weight in display units; nil when unloaded.
+        var weightValue: String? = nil
+        /// "lb" / "kg", paired with `weightValue` and `nextWeightValue`.
+        var weightUnit: String? = nil
+        /// "Bench Press · Set 3" (same exercise) or "Incline DB Press".
+        var nextTitle: String? = nil
+        /// "185" — the next set's weight, when it has one.
+        var nextWeightValue: String? = nil
 
         var isResting: Bool { restEndDate != nil }
 

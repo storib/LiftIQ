@@ -184,6 +184,51 @@ final class WorkoutActivityStateBuilderTests: XCTestCase {
         XCTAssertEqual(typed.setLabel, "Set 1 of 2 · 10 reps · 190 lb")
     }
 
+    func testSplitFieldsCarryTheWeightSeparately() {
+        let s = session([
+            log("a", name: "Bench", exerciseId: "bench", sets: [set("a1"), set("a2")]),
+            log("b", name: "Row", exerciseId: "row", sets: [set("b1")]),
+        ])
+        let groups = [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned("bench", repsMin: 10, repsMax: 10)], restBetweenRoundsSeconds: nil),
+                      ExerciseGroup(id: "g2", groupType: .straight, exercises: [planned("row")], restBetweenRoundsSeconds: nil)]
+        let ghosts = ["a1": SetInput(weight: "185", reps: "10"), "a2": SetInput(weight: "185", reps: "10")]
+
+        let first = WorkoutActivityStateBuilder.contentState(
+            session: s, completedSetIds: [], groupMap: [0: 0, 1: 1], groups: groups,
+            setInputs: [:], suggestedSetInputs: ghosts, unitSystem: .imperial, restEndDate: nil, restTotalSeconds: nil
+        )
+        XCTAssertEqual(first.setDetail, "Set 1 of 2 · 10 reps")
+        XCTAssertEqual(first.weightValue, "185")
+        XCTAssertEqual(first.weightUnit, "lb")
+        XCTAssertEqual(first.nextTitle, "Bench · Set 2")
+        XCTAssertEqual(first.nextWeightValue, "185")
+
+        // Last bench set: next is another exercise with no weight yet.
+        let last = WorkoutActivityStateBuilder.contentState(
+            session: s, completedSetIds: ["a1"], groupMap: [0: 0, 1: 1], groups: groups,
+            setInputs: [:], suggestedSetInputs: ghosts, unitSystem: .imperial, restEndDate: nil, restTotalSeconds: nil
+        )
+        XCTAssertEqual(last.nextTitle, "Row")
+        XCTAssertNil(last.nextWeightValue)
+
+        // An unloaded set has no big number; the label stays weightless.
+        let bodyweight = WorkoutActivityStateBuilder.contentState(
+            session: s, completedSetIds: [], groupMap: [0: 0, 1: 1], groups: groups,
+            setInputs: [:], suggestedSetInputs: [:], unitSystem: .metric, restEndDate: nil, restTotalSeconds: nil
+        )
+        XCTAssertNil(bodyweight.weightValue)
+        XCTAssertEqual(bodyweight.setLabel, bodyweight.setDetail)
+    }
+
+    func testStateWithoutSplitFieldsStillDecodes() throws {
+        // A state encoded before the split fields existed.
+        let json = #"{"exerciseName":"Bench","setLabel":"Set 1 of 3","completedSets":0,"totalSets":3}"#
+        let state = try JSONDecoder().decode(WorkoutActivityAttributes.ContentState.self, from: Data(json.utf8))
+        XCTAssertEqual(state.exerciseName, "Bench")
+        XCTAssertNil(state.setDetail)
+        XCTAssertNil(state.weightValue)
+    }
+
     func testWarmUpLabelCountsWithinType() {
         let s = session([log("a", name: "Bench", exerciseId: "bench", sets: [set("w1", .warmUp), set("w2", .warmUp), set("a1")])])
         let groups = [ExerciseGroup(id: "g1", groupType: .straight, exercises: [planned("bench")], restBetweenRoundsSeconds: nil)]

@@ -94,10 +94,17 @@ targets:
     sources:
       - path: LiftIQWidgets
       - path: LiftIQ/Shared/WorkoutActivityAttributes.swift
+      # The Lock Screen uses the app's display face; the extension is its own
+      # bundle, so it ships its own copy of the two fonts (listed in UIAppFonts).
+      - path: LiftIQ/Resources/BarlowCondensed-Bold.ttf
+      - path: LiftIQ/Resources/BarlowCondensed-SemiBold.ttf
     info:
       path: LiftIQWidgets/Info.plist
       properties:
         CFBundleDisplayName: Hexbar
+        UIAppFonts:
+          - BarlowCondensed-Bold.ttf
+          - BarlowCondensed-SemiBold.ttf
         # xcodegen writes literal 1.0/1 unless told to use the build settings;
         # App Store Connect requires the extension to match the app's version.
         CFBundleShortVersionString: $(MARKETING_VERSION)
