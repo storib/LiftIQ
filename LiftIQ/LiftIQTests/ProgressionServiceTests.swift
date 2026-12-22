@@ -303,6 +303,13 @@ final class ProgressionServiceTests: XCTestCase {
         XCTAssertEqual(lb(easy.suggestedWeight), 165, accuracy: 0.001)
     }
 
+    func testPoundStepsBecomeKiloStepsForAKiloLifter() {
+        let saved = WeightIncrements(barbellKg: kg(5), dumbbellKg: kg(5), machineKg: kg(10)).loadable(in: .metric)
+        XCTAssertEqual(saved.barbellKg, 2.5)
+        XCTAssertEqual(saved.machineKg, 5)
+        XCTAssertEqual(WeightIncrements.standard.loadable(in: .metric), .standard)
+    }
+
     func testSavedStepsNeverStoreTheUnit() throws {
         let data = try JSONEncoder().encode(pounds)
         let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys

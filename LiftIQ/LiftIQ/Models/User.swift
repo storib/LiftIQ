@@ -113,13 +113,14 @@ extension WeightIncrements {
 
     /// These steps as the lifter's unit loads them.
     func loadable(in unit: UnitSystem) -> WeightIncrements {
-        var result = self
-        if unit == .imperial {
-            func exact(_ kg: Double) -> Double { Self.displayStep(kg, unit: .imperial) / Self.lbPerKg }
-            result.barbellKg = exact(barbellKg)
-            result.dumbbellKg = exact(dumbbellKg)
-            result.machineKg = exact(machineKg)
+        // Metric too: a step picked as 5 lb is stored as 2.27 kg.
+        func exact(_ kg: Double) -> Double {
+            UnitConversionService.convertToKg(Self.displayStep(kg, unit: unit), from: unit)
         }
+        var result = self
+        result.barbellKg = exact(barbellKg)
+        result.dumbbellKg = exact(dumbbellKg)
+        result.machineKg = exact(machineKg)
         result.unit = unit
         return result
     }
