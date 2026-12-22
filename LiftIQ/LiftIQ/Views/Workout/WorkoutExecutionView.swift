@@ -205,7 +205,7 @@ struct WorkoutExecutionView: View {
                 userUnitSystem: profile?.unitSystem ?? .metric,
                 userDefaultRestSeconds: profile?.effectiveDefaultRestSeconds ?? 60,
                 userRestOverride: profile?.defaultRestSeconds,
-                weightIncrements: profile?.effectiveWeightIncrements ?? .standard,
+                weightIncrements: profile?.weightIncrementsKg ?? .standard,
                 exercisePreferences: profile?.exercisePreferences ?? [:],
                 activeEquipment: viewModel.session.activeEquipment(in: profile)
             )

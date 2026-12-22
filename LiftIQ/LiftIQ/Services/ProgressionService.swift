@@ -133,14 +133,15 @@ final class ProgressionService {
             )
         }
 
-        let increment = increments.increment(for: exerciseInfo)
-
         // Anchor to the heaviest working set of the last session. Anchoring to
         // the first set undershoots badly for lifters who ramp across sets.
         let topWeight = weighted.map(\.weightKg).max() ?? 0
         let topSets = weighted.filter { $0.weightKg >= topWeight - 0.001 }
         let topReps = topSets.map(\.reps)
         let bestReps = topReps.max() ?? 0
+        // Suggestions build on the loadable weight `topWeight` stands for;
+        // matching sessions against each other stays on what was logged.
+        let topLoadable = increments.baseline(topWeight, for: exerciseInfo)
         let allAboveFloor = topReps.allSatisfy { $0 >= repsMin }
 
         // A prescription change (4-6 becomes 10-12, or the reverse) leaves the
@@ -151,7 +152,8 @@ final class ProgressionService {
         // is ordinary progression (or a stall) and stays on the paths below.
         if let rederived = rederivedWeight(
             topWeight: topWeight, bestReps: bestReps,
-            repsMin: repsMin, repsMax: repsMax, increment: increment
+            repsMin: repsMin, repsMax: repsMax,
+            increments: increments, exercise: exerciseInfo
         ) {
             // Far below the floor for `stallThreshold` sessions running at the
             // same weight is a stall, whatever caused it: keep it a stall so
@@ -162,14 +164,14 @@ final class ProgressionService {
             // suggestion snoozes the edited slot, which covers the common case.)
             if bestReps < repsMin {
                 let misses = consecutiveFloorMisses(logs: previousLogs, repsMin: repsMin, atWeight: topWeight)
-                let backoff = backoffWeight(from: topWeight, increment: increment)
-                if misses >= Constants.stallThreshold, backoff < topWeight - 0.001 {
+                let backoff = backoffWeight(from: topLoadable, increments: increments, exercise: exerciseInfo)
+                if misses >= Constants.stallThreshold, backoff < topLoadable - 0.001 {
                     return ProgressionSuggestion(
                         exerciseId: exercise.exerciseId,
                         suggestedWeight: min(backoff, rederived),
                         suggestedRepsMin: repsMin,
                         suggestedRepsMax: repsMax,
-                        reason: .stall(stuckKg: topWeight, sessions: misses)
+                        reason: .stall(stuckKg: topLoadable, sessions: misses)
                     )
                 }
             }
@@ -178,7 +180,7 @@ final class ProgressionService {
                 suggestedWeight: rederived,
                 suggestedRepsMin: repsMin,
                 suggestedRepsMax: repsMax,
-                reason: .newRepRange(previousTopKg: topWeight, previousReps: bestReps)
+                reason: .newRepRange(previousTopKg: topLoadable, previousReps: bestReps)
             )
         }
 
@@ -200,7 +202,7 @@ final class ProgressionService {
         let choseLighter = previousLogs.count >= 2 && previousLogs.prefix(2).allSatisfy {
             (topWorkingWeight(in: $0) ?? 0) < provenRecentTop - 0.001
         }
-        let bestRecentTop = choseLighter ? 0 : provenRecentTop
+        let bestRecentTop = choseLighter ? 0 : increments.baseline(provenRecentTop, for: exerciseInfo)
 
         if bestReps >= repsMax && allAboveFloor {
             // An increase earned weeks ago isn't one today: after a long
@@ -212,21 +214,21 @@ final class ProgressionService {
                now.timeIntervalSince(last) >= Double(Constants.returnGapDays) * 86_400 {
                 return ProgressionSuggestion(
                     exerciseId: exercise.exerciseId,
-                    suggestedWeight: topWeight,
+                    suggestedWeight: topLoadable,
                     suggestedRepsMin: repsMin,
                     suggestedRepsMax: repsMax,
                     reason: .returning(
-                        previousTopKg: topWeight,
+                        previousTopKg: topLoadable,
                         weeksAway: Int(now.timeIntervalSince(last) / (7 * 86_400))
                     )
                 )
             }
             return ProgressionSuggestion(
                 exerciseId: exercise.exerciseId,
-                suggestedWeight: max(topWeight + increment, bestRecentTop),
+                suggestedWeight: max(increments.stepUp(from: topLoadable, for: exerciseInfo), bestRecentTop),
                 suggestedRepsMin: repsMin,
                 suggestedRepsMax: repsMax,
-                reason: .increase(previousTopKg: topWeight)
+                reason: .increase(previousTopKg: topLoadable)
             )
         }
 
@@ -236,29 +238,29 @@ final class ProgressionService {
         // from below the ceiling, and that must not read as a stall.
         if bestReps < repsMin {
             let misses = consecutiveFloorMisses(logs: previousLogs, repsMin: repsMin, atWeight: topWeight)
-            let backoff = backoffWeight(from: topWeight, increment: increment)
+            let backoff = backoffWeight(from: topLoadable, increments: increments, exercise: exerciseInfo)
             // At very light loads there is nothing to back off to; a stall
             // that can't change the weight is just noise.
-            if misses >= Constants.stallThreshold, backoff < topWeight - 0.001 {
+            if misses >= Constants.stallThreshold, backoff < topLoadable - 0.001 {
                 return ProgressionSuggestion(
                     exerciseId: exercise.exerciseId,
                     suggestedWeight: backoff,
                     suggestedRepsMin: repsMin,
                     suggestedRepsMax: repsMax,
-                    reason: .stall(stuckKg: topWeight, sessions: misses)
+                    reason: .stall(stuckKg: topLoadable, sessions: misses)
                 )
             }
         }
 
-        let holdWeight = max(topWeight, bestRecentTop)
+        let holdWeight = max(topLoadable, bestRecentTop)
         let reason: ProgressionReason
         if !allAboveFloor {
-            reason = .holdFloorMissed(previousTopKg: topWeight, topReps: topReps, bestReps: bestReps)
+            reason = .holdFloorMissed(previousTopKg: topLoadable, topReps: topReps, bestReps: bestReps)
         } else if let priorTop = previousLogs.dropFirst().first.flatMap({ provenTopWeight(in: $0, repsMin: repsMin) }),
                   priorTop < topWeight - 0.001 {
-            reason = .holdRebuilding(previousTopKg: topWeight, topReps: topReps, repsToGo: repsMax - bestReps)
+            reason = .holdRebuilding(previousTopKg: topLoadable, topReps: topReps, repsToGo: repsMax - bestReps)
         } else {
-            reason = .holdNearTarget(previousTopKg: topWeight, topReps: topReps, repsToGo: repsMax - bestReps)
+            reason = .holdNearTarget(previousTopKg: topLoadable, topReps: topReps, repsToGo: repsMax - bestReps)
         }
         return ProgressionSuggestion(
             exerciseId: exercise.exerciseId,
@@ -287,16 +289,16 @@ final class ProgressionService {
     /// increment: Epley overestimates from high-rep sets, and a conservative
     /// first session leaves room for the normal increase to take over.
     private func rederivedWeight(
-        topWeight: Double, bestReps: Int, repsMin: Int, repsMax: Int, increment: Double
+        topWeight: Double, bestReps: Int, repsMin: Int, repsMax: Int,
+        increments: WeightIncrements, exercise: Exercise?
     ) -> Double? {
-        guard bestReps > 0, increment > 0 else { return nil }
+        guard bestReps > 0, increments.increment(for: exercise) > 0 else { return nil }
         let farBelow = bestReps <= repsMin - 3
         let farAbove = bestReps >= repsMax + max(3, repsMax / 2)
         guard farBelow || farAbove else { return nil }
         let estimatedMax = Epley.estimated1RM(weight: topWeight, reps: bestReps)
         let target = estimatedMax / (1 + Double(repsMax) / 30)
-        let rounded = (target / increment).rounded(.down) * increment
-        return max(rounded, increment)
+        return max(increments.roundedDown(target, for: exercise), increments.lightest(for: exercise))
     }
 
     /// `logs` (newest first) cut at the most recent stall run: a run of
@@ -320,9 +322,12 @@ final class ProgressionService {
 
     /// ~10% reduction rounded down to a loadable increment, always at least
     /// one increment below the stalled weight.
-    private func backoffWeight(from weight: Double, increment: Double) -> Double {
-        let target = ((weight * 0.9) / increment).rounded(.down) * increment
-        return max(min(target, weight - increment), increment)
+    private func backoffWeight(from weight: Double, increments: WeightIncrements, exercise: Exercise?) -> Double {
+        let target = increments.roundedDown(weight * 0.9, for: exercise)
+        var oneStepDown = weight - increments.increment(for: exercise)
+        // A light whole-pound weight (12 lb) isn't on the 5 lb grid itself.
+        if increments.unit == .imperial { oneStepDown = increments.roundedDown(oneStepDown, for: exercise) }
+        return max(min(target, oneStepDown), increments.lightest(for: exercise))
     }
 
     /// Consecutive recent sessions (newest first) whose top working weight is

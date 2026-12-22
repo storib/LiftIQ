@@ -232,6 +232,88 @@ final class ProgressionServiceTests: XCTestCase {
         XCTAssertTrue(suggestion?.isStalled ?? false)
     }
 
+    // MARK: - Loadable pound weights
+
+    private func kg(_ lb: Double) -> Double { UnitConversionService.convertToKg(lb, from: .imperial) }
+    private func lb(_ kg: Double?) -> Double { UnitConversionService.convertWeight(kg ?? 0, to: .imperial) }
+    private let pounds = WeightIncrements.standard.loadable(in: .imperial)
+
+    private func suggestLb(_ sessions: [(Double, Int)], increments: WeightIncrements? = nil) -> ProgressionSuggestion? {
+        let logs = sessions.enumerated().map { i, s in
+            makeLog(id: "log-\(i)", sets: [(kg(s.0), s.1), (kg(s.0), s.1)])
+        }
+        return service.suggest(
+            for: makePlanned(), previousLogs: logs, exerciseInfo: nil, increments: increments ?? pounds
+        )
+    }
+
+    func testPoundIncreaseIsATrueFivePoundStep() {
+        XCTAssertEqual(lb(suggestLb([(360, 12)])?.suggestedWeight), 365, accuracy: 0.001)
+    }
+
+    func testAcceptingEveryPoundIncreaseNeverDrifts() {
+        var weight = 135.0
+        for step in 1...20 {
+            let next = suggestLb([(weight, 12)])!.suggestedWeight
+            weight = Double(UnitConversionService.convertWeight(next, to: .imperial).formatted(decimals: 1))!
+            XCTAssertEqual(weight, 135 + Double(step) * 5)
+        }
+    }
+
+    func testOddPoundHistoryLandsOnTheGrid() {
+        let up = suggestLb([(371.2, 12)])
+        XCTAssertEqual(lb(up?.suggestedWeight), 375, accuracy: 0.001)
+        guard case .increase(let previous)? = up?.reason else { return XCTFail("expected an increase") }
+        XCTAssertEqual(lb(previous), 370, accuracy: 0.001)
+        XCTAssertEqual(lb(suggestLb([(371.2, 9)])?.suggestedWeight), 370, accuracy: 0.001)
+        // Within a pound of the next weight, it is that weight.
+        XCTAssertEqual(lb(suggestLb([(374.8, 12)])?.suggestedWeight), 380, accuracy: 0.001)
+    }
+
+    func testEveryPoundSuggestionIsAMultipleOfFive() {
+        for tenth in stride(from: 250, through: 4000, by: 7) {
+            let weight = Double(tenth) / 10
+            // Increase, hold, stall back-off, new rep range (both ways).
+            for history in [[(weight, 12)], [(weight, 9)], Array(repeating: (weight, 6), count: 3), [(weight, 3)], [(weight, 25)]] {
+                let value = lb(suggestLb(history)?.suggestedWeight)
+                XCTAssertGreaterThan(value, 0)
+                XCTAssertEqual(value.remainder(dividingBy: 5), 0, accuracy: 0.001, "\(history)")
+            }
+        }
+    }
+
+    func testTwoAndAHalfPoundStepIsOptIn() {
+        let micro = WeightIncrements(barbellKg: kg(2.5), dumbbellKg: kg(2.5), machineKg: kg(2.5)).loadable(in: .imperial)
+        XCTAssertEqual(lb(suggestLb([(130, 12)], increments: micro)?.suggestedWeight), 132.5, accuracy: 0.001)
+        XCTAssertEqual(lb(suggestLb([(132.5, 9)], increments: micro)?.suggestedWeight), 132.5, accuracy: 0.001)
+    }
+
+    func testTenPoundStepKeepsTheBarsOffset() {
+        let big = WeightIncrements(barbellKg: kg(10), dumbbellKg: kg(10), machineKg: kg(10)).loadable(in: .imperial)
+        XCTAssertEqual(lb(suggestLb([(135, 12)], increments: big)?.suggestedWeight), 145, accuracy: 0.001)
+    }
+
+    func testLightWholePoundDumbbellsAreKept() {
+        XCTAssertEqual(lb(suggestLb([(12, 9)])?.suggestedWeight), 12, accuracy: 0.001)
+        XCTAssertEqual(lb(suggestLb([(12, 12)])?.suggestedWeight), 15, accuracy: 0.001)
+    }
+
+    func testRoughDayStaysLoadableInPounds() {
+        let easy = Readiness.adjusted(suggestLb([(185, 12)])!, level: .rough, exercise: nil, increments: pounds)
+        XCTAssertEqual(lb(easy.suggestedWeight), 165, accuracy: 0.001)
+    }
+
+    func testSavedStepsNeverStoreTheUnit() throws {
+        let data = try JSONEncoder().encode(pounds)
+        let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+        XCTAssertEqual(Set(keys), ["barbellKg", "dumbbellKg", "machineKg"])
+    }
+
+    func testWholeWeightsPrintWithoutADecimal() {
+        XCTAssertEqual(375.00000000000006.formatted(decimals: 1), "375")
+        XCTAssertEqual(132.5.formatted(decimals: 1), "132.5")
+    }
+
     // MARK: - Rep range changes
 
     func testRangeChangeToHigherRepsRederivesALighterWeight() {

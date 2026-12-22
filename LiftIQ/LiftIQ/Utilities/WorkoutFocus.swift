@@ -168,6 +168,19 @@ enum WorkoutFocus {
         max(0, value + delta)
     }
 
+    /// One stepper tap. In lb an off-grid value goes to the next loadable
+    /// weight in that direction (371.2 up is 375, down is 370) instead of
+    /// carrying its offset along.
+    static func stepped(_ value: Double, direction: Int, step: Double, unit: UnitSystem) -> Double {
+        let grid = min(step, 5)
+        let onGrid = (value / grid).rounded() * grid
+        guard unit == .imperial, abs(value - onGrid) > 0.001 else {
+            return stepped(value, by: Double(direction) * step)
+        }
+        let nearest = (value / grid).rounded(direction > 0 ? .up : .down) * grid
+        return max(0, nearest + Double(direction) * (step - grid))
+    }
+
     // MARK: - Coach feedback
 
     /// Where a set landed against its prescription (reps, or seconds for a
