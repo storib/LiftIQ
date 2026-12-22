@@ -264,6 +264,13 @@ final class WorkoutFocusTests: XCTestCase {
         XCTAssertEqual(metric.setInputs[metricId]?.weight, "", "stepping to zero hands the field back to the ghost")
     }
 
+    func testPoundStepperMovesAnOddWeightOntoTheGrid() {
+        XCTAssertEqual(WorkoutFocus.stepped(371.2, direction: 1, step: 5, unit: .imperial), 375)
+        XCTAssertEqual(WorkoutFocus.stepped(371.2, direction: -1, step: 5, unit: .imperial), 370)
+        XCTAssertEqual(WorkoutFocus.stepped(135, direction: 1, step: 10, unit: .imperial), 145)
+        XCTAssertEqual(WorkoutFocus.stepped(61, direction: 1, step: 2.5, unit: .metric), 63.5)
+    }
+
     func testWeightStepperStartsFromTheSuggestion() {
         let vm = makeVM(superset())
         vm.unitSystem = .imperial

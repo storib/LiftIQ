@@ -66,6 +66,12 @@ final class WorkoutExecutionViewModel: Identifiable {
         didSet {
             guard unitSystem != oldValue else { return }
             convertWeightInputs(from: oldValue, to: unitSystem)
+            // Loadable weights differ per unit, so a converted suggestion
+            // (100 kg = 220.5 lb) isn't one: derive it again.
+            weightIncrements = savedIncrements.loadable(in: unitSystem)
+            guard !recentLogsBySlot.isEmpty else { return }
+            computeSuggestions(recentLogs: recentLogsBySlot)
+            computeSuggestedInputs()
         }
     }
     var completedSetIds: Set<String> = []
@@ -126,6 +132,11 @@ final class WorkoutExecutionViewModel: Identifiable {
 
     /// Loadable steps used by progression and the pill copy.
     private(set) var weightIncrements: WeightIncrements = .standard
+    /// The steps as saved, before `loadable(in:)`, so switching units
+    /// mid-workout starts from what the lifter chose.
+    private var savedIncrements: WeightIncrements = .standard
+    /// The history behind `progressionSuggestions`, by `historyKey(for:)`.
+    private var recentLogsBySlot: [String: [ExerciseLog]] = [:]
     /// Notes, usual alternatives, avoided flags — read-only here; writes go
     /// through `memory`.
     var exercisePreferences: [String: ExercisePreference] = [:]
@@ -464,10 +475,11 @@ final class WorkoutExecutionViewModel: Identifiable {
         guard !hasStarted else { return }
         hasStarted = true
         isLoading = true
+        savedIncrements = weightIncrements
         unitSystem = userUnitSystem
         self.userDefaultRestSeconds = userDefaultRestSeconds
         self.userRestOverride = userRestOverride
-        self.weightIncrements = weightIncrements
+        self.weightIncrements = weightIncrements.loadable(in: userUnitSystem)
         self.exercisePreferences = exercisePreferences
         self.activeEquipment = activeEquipment
 
@@ -500,7 +512,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             // per-exercise query would re-download the same documents).
             // History is per plan slot, the same matching Today uses, so a
             // volume day is never graded on the heavy day's sets.
-            let recentLogsBySlot = (try? await slotHistory(for: session.exerciseLogs)) ?? [:]
+            recentLogsBySlot = (try? await slotHistory(for: session.exerciseLogs)) ?? [:]
             for (key, recent) in recentLogsBySlot {
                 if let mostRecent = recent.first {
                     previousLogs[key] = mostRecent
@@ -780,7 +792,7 @@ final class WorkoutExecutionViewModel: Identifiable {
         if weightDisplay <= 0 || missingPrimary,
            let prevSet = previousSet(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) {
             if weightDisplay <= 0 && prevSet.weightKg > 0 {
-                weightDisplay = UnitConversionService.convertWeight(prevSet.weightKg, to: unitSystem)
+                weightDisplay = loadableDisplay(prevSet.weightKg, exerciseId: exerciseId)
                 input.weight = weightDisplay.formatted(decimals: 1)
             }
             if reps <= 0 && prevSet.reps > 0 {
@@ -1171,6 +1183,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             previousLogs.removeValue(forKey: key)
             progressionSuggestions.removeValue(forKey: key)
             referenceLogs.removeValue(forKey: key)
+            recentLogsBySlot.removeValue(forKey: key)
         }
         do {
             // The swapped-in exercise keeps the slot, so its history is
@@ -1178,6 +1191,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             let key = historyKey(for: swappedLog)
             let recentBySlot = try await slotHistory(for: [swappedLog])
             let recent = recentBySlot[key] ?? []
+            recentLogsBySlot[key] = recent
             if let mostRecent = recent.first {
                 previousLogs[key] = mostRecent
             }
@@ -1488,6 +1502,7 @@ final class WorkoutExecutionViewModel: Identifiable {
                         previousLogs.removeValue(forKey: key)
                     }
                 }
+                recentLogsBySlot = recentBySlot
                 computeSuggestions(recentLogs: recentBySlot)
             } catch {
                 // History and progression are best effort; the workout edit
@@ -1827,7 +1842,9 @@ final class WorkoutExecutionViewModel: Identifiable {
         for (setId, input) in setInputs {
             guard let oldValue = Double(input.weight), oldValue > 0 else { continue }
             let kg = UnitConversionService.convertToKg(oldValue, from: oldUnit)
-            let newValue = UnitConversionService.convertWeight(kg, to: newUnit)
+            var newValue = UnitConversionService.convertWeight(kg, to: newUnit)
+            // 135 lb → 61.2 kg → 134.9 lb: an open set reads as a whole pound.
+            if newUnit == .imperial, !completedSetIds.contains(setId) { newValue = newValue.rounded() }
             setInputs[setId]?.weight = newValue.formatted(decimals: 1)
         }
         // The ghost layer is stored in display units too.
@@ -2011,7 +2028,10 @@ final class WorkoutExecutionViewModel: Identifiable {
                     if workingKg > 0 && spec.percentageOf1RM > 0 {
                         let display = UnitConversionService.convertWeight(workingKg * spec.percentageOf1RM, to: unitSystem)
                         // Plate-friendly rounding; skip if it collapses to 0.
-                        let rounded = (display / 2.5).rounded() * 2.5
+                        let grid = unitSystem == .imperial
+                            ? min(WorkoutFocus.weightStep(incrementKg: weightIncrements.increment(for: exerciseDetails[exerciseId]), unit: .imperial), 5)
+                            : 2.5
+                        let rounded = (display / grid).rounded() * grid
                         if rounded > 0 {
                             input.weight = rounded.formatted(decimals: 1)
                         }
@@ -2025,7 +2045,7 @@ final class WorkoutExecutionViewModel: Identifiable {
                         weightKg = prevSet.weightKg
                     }
                     if weightKg > 0 {
-                        let displayWeight = UnitConversionService.convertWeight(weightKg, to: unitSystem)
+                        let displayWeight = loadableDisplay(weightKg, exerciseId: exerciseId)
                         suggestedSetInputs[set.id, default: SetInput()].weight = displayWeight.formatted(decimals: 1)
                     }
                 }
@@ -2217,6 +2237,14 @@ final class WorkoutExecutionViewModel: Identifiable {
 
     // MARK: Current-set values
 
+    /// A past weight as today's prefill, in display units: what the gym can
+    /// load, not the odd value an older version suggested.
+    private func loadableDisplay(_ kg: Double, exerciseId: String) -> Double {
+        UnitConversionService.convertWeight(
+            weightIncrements.baseline(kg, for: exerciseDetails[exerciseId]), to: unitSystem
+        )
+    }
+
     /// What an empty field shows, in `completeSet`'s adoption order:
     /// suggestion → previous-session set → plan target. Display units.
     func ghostInput(exerciseLogIndex: Int, setIndex: Int) -> SetInput {
@@ -2230,7 +2258,9 @@ final class WorkoutExecutionViewModel: Identifiable {
         if let w = Double(suggested.weight), w > 0 {
             ghost.weight = suggested.weight
         } else if let previous, previous.weightKg > 0 {
-            ghost.weight = UnitConversionService.convertWeight(previous.weightKg, to: unitSystem).formatted(decimals: 1)
+            ghost.weight = loadableDisplay(
+                previous.weightKg, exerciseId: session.exerciseLogs[exerciseLogIndex].exerciseId
+            ).formatted(decimals: 1)
         }
 
         if let r = Int(suggested.reps), r > 0 {
@@ -2267,10 +2297,12 @@ final class WorkoutExecutionViewModel: Identifiable {
         let shown = typed.isEmpty ? ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex).weight : typed
         let next = WorkoutFocus.stepped(
             Double(shown) ?? 0,
-            by: Double(direction) * WorkoutFocus.weightStep(
+            direction: direction,
+            step: WorkoutFocus.weightStep(
                 incrementKg: weightIncrements.increment(for: exerciseDetails[session.exerciseLogs[exerciseLogIndex].exerciseId]),
                 unit: unitSystem
-            )
+            ),
+            unit: unitSystem
         )
         setInputs[setId: id].weight = next > 0 ? next.formatted(decimals: 1) : ""
     }

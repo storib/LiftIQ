@@ -61,6 +61,14 @@ struct WeightIncrements: Codable, Hashable {
     var barbellKg: Double
     var dumbbellKg: Double
     var machineKg: Double
+    /// The unit whose real plates suggestions must land on. Never stored:
+    /// `loadable(in:)` stamps it from the lifter's unit system. Metric keeps
+    /// the weight that was logged and adds the step to it.
+    var unit: UnitSystem = .metric
+
+    private enum CodingKeys: String, CodingKey {
+        case barbellKg, dumbbellKg, machineKg
+    }
 
     static let standard = WeightIncrements(
         barbellKg: Constants.barbellIncrement,
@@ -89,6 +97,80 @@ struct WeightIncrements: Codable, Hashable {
     }
 }
 
+/// Landing suggestions on weights a gym can load.
+///
+/// The default steps are kg. Added to a pound lifter's weights as they are
+/// (2.5 kg = 5.51 lb) they produce 365.5, then 371, and each accepted value
+/// becomes the next baseline. In pounds the steps are therefore true pound
+/// steps and every suggestion sits on a multiple of 5 lb (2.5 lb for a lifter
+/// who picked that step in Profile), whatever odd weight history holds.
+extension WeightIncrements {
+    private static let lbPerKg = UnitConversionService.convertWeight(1, to: .imperial)
+    /// Absorbs lb → kg → lb rounding error only.
+    private static let epsilonLb = 0.002
+    /// Below this, whole-pound dumbbells (3, 8, 12 lb) are real weights.
+    private static let lightLb = 25.0
+
+    /// These steps as the lifter's unit loads them.
+    func loadable(in unit: UnitSystem) -> WeightIncrements {
+        // Metric too: a step picked as 5 lb is stored as 2.27 kg.
+        func exact(_ kg: Double) -> Double {
+            UnitConversionService.convertToKg(Self.displayStep(kg, unit: unit), from: unit)
+        }
+        var result = self
+        result.barbellKg = exact(barbellKg)
+        result.dumbbellKg = exact(dumbbellKg)
+        result.machineKg = exact(machineKg)
+        result.unit = unit
+        return result
+    }
+
+    /// Spacing of loadable weights in lb. A 10 lb step still sits on the 5 lb
+    /// grid: a 45 lb bar goes 135, 145, 155.
+    private func gridLb(for exercise: Exercise?) -> Double {
+        min(Self.displayStep(increment(for: exercise), unit: .imperial), 5)
+    }
+
+    private static func floorLb(_ lb: Double, grid: Double) -> Double {
+        ((lb + epsilonLb) / grid).rounded(.down) * grid
+    }
+
+    /// The loadable weight a logged one stands for: itself in kg; in lb the
+    /// grid weight at or just under it (371.2 is 370; within a pound of the
+    /// next one it is that one).
+    func baseline(_ kg: Double, for exercise: Exercise?) -> Double {
+        guard unit == .imperial, kg > 0 else { return kg }
+        let lb = kg * Self.lbPerKg
+        if lb < Self.lightLb, lb >= 1, abs(lb - lb.rounded()) < 0.05 {
+            return lb.rounded() / Self.lbPerKg
+        }
+        let grid = gridLb(for: exercise)
+        return max(Self.floorLb(lb + 1, grid: grid), grid) / Self.lbPerKg
+    }
+
+    /// One earned step up from a `baseline` weight.
+    func stepUp(from kg: Double, for exercise: Exercise?) -> Double {
+        let step = increment(for: exercise)
+        guard unit == .imperial else { return kg + step }
+        let floor = Self.floorLb(kg * Self.lbPerKg, grid: gridLb(for: exercise))
+        return floor / Self.lbPerKg + step
+    }
+
+    /// The heaviest loadable weight at or under `kg` (0 when there is none).
+    func roundedDown(_ kg: Double, for exercise: Exercise?) -> Double {
+        guard unit == .imperial else {
+            let step = increment(for: exercise)
+            return step > 0 ? (kg / step).rounded(.down) * step : kg
+        }
+        return Self.floorLb(kg * Self.lbPerKg, grid: gridLb(for: exercise)) / Self.lbPerKg
+    }
+
+    /// The lightest loadable weight.
+    func lightest(for exercise: Exercise?) -> Double {
+        unit == .imperial ? gridLb(for: exercise) / Self.lbPerKg : increment(for: exercise)
+    }
+}
+
 extension UserProfile {
     var effectiveDefaultRestSeconds: Int {
         defaultRestSeconds ?? 60
@@ -110,8 +192,9 @@ extension UserProfile {
         trainingVariety ?? .balanced
     }
 
+    /// The lifter's steps as their unit loads them; what every suggestion uses.
     var effectiveWeightIncrements: WeightIncrements {
-        weightIncrementsKg ?? .standard
+        (weightIncrementsKg ?? .standard).loadable(in: unitSystem)
     }
 
     func preference(for exerciseId: String) -> ExercisePreference? {

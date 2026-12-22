@@ -193,9 +193,7 @@ enum Readiness {
         }
         var weight = anchor
         if level >= .rough, !suggestion.isStalled {
-            let step = increments.increment(for: exercise)
-            let lighter = anchor * roughLoadFactor
-            let rounded = step > 0 ? (lighter / step).rounded(.down) * step : lighter
+            let rounded = increments.roundedDown(anchor * roughLoadFactor, for: exercise)
             // Too light to take a step off (a tiny dumbbell): keep the anchor
             // rather than turn a loaded lift into "bodyweight".
             weight = rounded > 0 ? rounded : anchor

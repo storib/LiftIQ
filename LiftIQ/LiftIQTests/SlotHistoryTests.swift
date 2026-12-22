@@ -150,6 +150,36 @@ final class SlotHistoryTests: XCTestCase {
         XCTAssertEqual(workout.slotLogsRequests.first?.slots.first?.slotId, volume.id)
     }
 
+    func testPoundWorkoutPrefillsALoadableWeightAndUnitSwitchRederivesIt() async throws {
+        let workout = FakeWorkoutService()
+        let odd = UnitConversionService.convertToKg(371.2, from: .imperial)
+        let sessions = [session(daysAgo: 2, dayId: "day-1", slotId: volume.id, weight: odd, reps: [12, 12, 12])]
+        workout.recentSessions = sessions
+        workout.slotHistoryFromSessions = true
+        let vm = makeVM(workout)
+        defer { vm.stopTimers() }
+
+        await vm.start(userUnitSystem: .imperial)
+
+        let setId = try XCTUnwrap(vm.session.exerciseLogs[0].sets.first { $0.setType == .working }).id
+        XCTAssertEqual(vm.suggestedSetInputs[setId]?.weight, "375")
+        XCTAssertEqual(vm.todayChangeLabel(forLogIndex: 0), "up 5 lb today")
+        for set in vm.session.exerciseLogs[0].sets {
+            let ghost = vm.suggestedSetInputs[set.id]?.weight ?? ""
+            XCTAssertFalse(ghost.contains("."), "\(set.setType) ghost \(ghost) lb")
+        }
+        let today = DashboardViewModel.currentSuggestions(
+            plan: plan, sessions: sessions, progressionService: ProgressionService(), exercises: [:],
+            increments: WeightIncrements.standard.loadable(in: .imperial)
+        )
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight, today.first?.suggestion.suggestedWeight)
+
+        vm.unitSystem = .metric
+        XCTAssertEqual(vm.suggestion(forLogAt: 0)?.suggestedWeight ?? 0, odd + 2.5, accuracy: 0.001)
+        vm.unitSystem = .imperial
+        XCTAssertEqual(vm.suggestedSetInputs[setId]?.weight, "375")
+    }
+
     func testWorkoutScreenAndTodayAgreeOnTheSuggestion() async throws {
         let workout = FakeWorkoutService()
         let sessions = heavySessions + [volumeSession]
