@@ -16,6 +16,11 @@ final class CoachVoiceTests: XCTestCase {
             CoachVoice.afterSet(.topOfRange, logged: "140 lb × 10", seed: seed),
             CoachVoice.afterSet(.inRange, logged: "140 lb × 9", seed: seed),
             CoachVoice.afterSet(.belowRange, logged: "140 lb × 6", seed: seed),
+            CoachVoice.afterSet(.heavierHit, logged: "150 lb × 9", seed: seed),
+            CoachVoice.afterSet(.heavierSolid, logged: "155 lb × 7", seed: seed),
+            CoachVoice.afterSet(.heavierShort, logged: "145 lb × 3", planned: "135 lb", seed: seed),
+            CoachVoice.afterSet(.heavierShort, logged: "145 lb × 3", seed: seed),
+            CoachVoice.afterSet(.lighterAboveRange, logged: "115 lb × 15", seed: seed),
             CoachVoice.personalRecord(exercise: "Bench", record: "140 lb × 10", seed: seed),
             CoachVoice.warmUpDone(seed: seed),
             CoachVoice.exerciseFinished(exercise: "Bench", allSetsHit: true, seed: seed),
@@ -69,10 +74,26 @@ final class CoachVoiceTests: XCTestCase {
         XCTAssertFalse(bare.contains("Tuesday"))
     }
 
+    func testBeatingThePlanNeverReadsAsAMiss() {
+        // Adrian, 2026-12: going heavier or past the range got negative lines.
+        let negative = ["short", "under", "miss", "too easy", "light side", "heavy day"]
+        for seed in (0..<64).map({ "s\($0)" }) {
+            for result in [CoachVoice.SetResult.aboveRange, .topOfRange, .inRange, .heavierHit, .heavierSolid,
+                           .lighterAboveRange] {
+                let line = CoachVoice.afterSet(result, logged: "140 lb × 8", planned: "135 lb", seed: seed)
+                    .lowercased()
+                for word in negative where word != "short" || result != .heavierSolid {
+                    XCTAssertFalse(line.contains(word), "\(result): \(line)")
+                }
+            }
+        }
+    }
+
     func testPerSetLinesNeverPromiseNextSession() {
         // Only the progression suggestion knows next session's weight.
         for seed in (0..<64).map({ "s\($0)" }) {
-            for result in [CoachVoice.SetResult.aboveRange, .topOfRange, .inRange, .belowRange] {
+            for result in [CoachVoice.SetResult.aboveRange, .topOfRange, .inRange, .belowRange,
+                           .heavierHit, .heavierSolid, .heavierShort, .lighterAboveRange] {
                 let line = CoachVoice.afterSet(result, logged: "140 lb × 8", seed: seed)
                 for phrase in ["holds next time", "hold here", "goes up", "weight goes up"] {
                     XCTAssertFalse(line.contains(phrase), line)
