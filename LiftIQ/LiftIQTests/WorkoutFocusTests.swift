@@ -139,6 +139,42 @@ final class WorkoutFocusTests: XCTestCase {
         XCTAssertEqual(WorkoutFocus.setResult(value: 10, min: 8, max: 10), .topOfRange)
         XCTAssertEqual(WorkoutFocus.setResult(value: 8, min: 8, max: 10), .inRange)
         XCTAssertEqual(WorkoutFocus.setResult(value: 6, min: 8, max: 10), .belowRange)
+    }
+
+    func testSetResultsWeighTheWeightAgainstTheSuggestion() {
+        func result(_ reps: Int, at kg: Double, planned: Double?, min: Int = 8, max: Int = 12) -> CoachVoice.SetResult {
+            WorkoutFocus.setResult(value: reps, min: min, max: max, loggedKg: kg, plannedKg: planned)
+        }
+        // Adrian's report: heavier than suggested is never a miss.
+        XCTAssertEqual(result(9, at: 70, planned: 60), .heavierHit)
+        XCTAssertEqual(result(14, at: 70, planned: 60), .heavierHit, "heavier and past the range")
+        XCTAssertEqual(result(7, at: 70, planned: 61), .heavierSolid, "155 × 7 beats 135 × 8 by Epley")
+        XCTAssertEqual(result(3, at: 66, planned: 61), .heavierShort, "145 × 3 is less work than 135 × 8")
+        XCTAssertEqual(result(3, at: 84, planned: 61), .heavierSolid, "185 × 3 is more")
+        XCTAssertTrue(WorkoutFocus.isOnTarget(.heavierHit))
+        XCTAssertFalse(WorkoutFocus.isOnTarget(.heavierSolid), "under the floor: progression holds")
+        XCTAssertFalse(WorkoutFocus.isOnTarget(.heavierShort))
+        // Lighter by choice: extra reps are expected, not "too easy".
+        XCTAssertEqual(result(15, at: 52, planned: 61), .lighterAboveRange)
+        XCTAssertEqual(result(6, at: 52, planned: 61), .belowRange)
+        XCTAssertEqual(result(10, at: 52, planned: 61), .inRange)
+        // Same weight, give or take lb ↔ kg rounding: reps decide.
+        XCTAssertEqual(result(6, at: 61.2, planned: 61.235), .belowRange)
+        XCTAssertEqual(result(15, at: 61.235, planned: 61.235), .aboveRange)
+        // No suggestion (first time on a lift): reps decide.
+        XCTAssertEqual(result(6, at: 100, planned: nil), .belowRange)
+        // Added load on a bodyweight movement.
+        XCTAssertEqual(result(5, at: 10, planned: 0), .heavierSolid)
+        XCTAssertEqual(result(10, at: 0, planned: 0), .inRange)
+        // A loaded hold trades seconds for weight by load × time.
+        XCTAssertEqual(
+            WorkoutFocus.setResult(value: 25, min: 30, max: 60, loggedKg: 40, plannedKg: 30, tracksTime: true),
+            .heavierSolid
+        )
+        XCTAssertEqual(
+            WorkoutFocus.setResult(value: 10, min: 30, max: 60, loggedKg: 40, plannedKg: 30, tracksTime: true),
+            .heavierShort
+        )
         XCTAssertEqual(WorkoutFocus.loggedDescription(weightKg: 0, reps: 12, heldSeconds: 0, tracksTime: false, unit: .metric), "12 reps")
         XCTAssertEqual(WorkoutFocus.loggedDescription(weightKg: 0, reps: 0, heldSeconds: 45, tracksTime: true, unit: .metric), "45s")
         XCTAssertEqual(WorkoutFocus.loggedDescription(weightKg: 60, reps: 8, heldSeconds: 0, tracksTime: false, unit: .metric), "60 kg × 8")
@@ -307,6 +343,86 @@ final class WorkoutFocusTests: XCTestCase {
             CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: false,
                                         seed: vm.session.id + sets[4].id),
             "one set missed the floor, so no clean sweep"
+        )
+    }
+
+    func testGoingHeavierThanTheSuggestionIsNeverAMiss() async {
+        let vm = makeVM(twoStraightExercises())
+        let sets = vm.session.exerciseLogs[0].sets
+        // The screen suggested 135 lb for 8-10 on every working set.
+        for set in sets where set.setType == .working {
+            vm.suggestedSetInputs[set.id] = SetInput(weight: "135", reps: "", rpe: "")
+        }
+        await complete(vm, log: 0, set: 0, weight: "65", reps: "8")
+        await complete(vm, log: 0, set: 1, weight: "95", reps: "5")
+
+        let planned = UnitConversionService.convertToKg(135, from: .imperial).asWeight(unit: .imperial)
+        func logged(_ set: SetLog) -> String {
+            WorkoutFocus.loggedDescription(weightKg: set.weightKg, reps: set.reps, heldSeconds: 0,
+                                           tracksTime: false, unit: vm.unitSystem)
+        }
+
+        await complete(vm, log: 0, set: 2, weight: "155", reps: "7")
+        var set = vm.session.exerciseLogs[0].sets[2]
+        XCTAssertEqual(vm.setResult(exerciseLogIndex: 0, setIndex: 2), .heavierSolid)
+        XCTAssertEqual(vm.coachMessage, CoachVoice.afterSet(
+            .heavierSolid, logged: logged(set), planned: planned, seed: vm.session.id + set.id))
+
+        await complete(vm, log: 0, set: 3, weight: "145", reps: "3")
+        set = vm.session.exerciseLogs[0].sets[3]
+        XCTAssertEqual(vm.coachMessage, CoachVoice.afterSet(
+            .heavierShort, logged: logged(set), planned: planned, seed: vm.session.id + set.id))
+        XCTAssertTrue(vm.coachMessage?.contains("135") == true, "a short heavier set names the planned weight")
+
+        // Accepting the ghost weight is judged on reps, as before.
+        let id = sets[4].id
+        vm.setInputs[id] = SetInput(weight: "", reps: "9", rpe: "")
+        await vm.completeSet(exerciseLogIndex: 0, setIndex: 4)
+        XCTAssertEqual(vm.session.exerciseLogs[0].sets[4].weightKg, UnitConversionService.convertToKg(135, from: .imperial), accuracy: 0.001)
+        XCTAssertEqual(vm.setResult(exerciseLogIndex: 0, setIndex: 4), .inRange)
+        XCTAssertEqual(
+            vm.coachMessage,
+            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: false,
+                                        seed: vm.session.id + id),
+            "the heavier set came up short, so no clean sweep"
+        )
+    }
+
+    func testHeavierSetsInRangeCountTowardAFullExercise() async {
+        let vm = makeVM(twoStraightExercises())
+        let sets = vm.session.exerciseLogs[0].sets
+        for set in sets where set.setType == .working {
+            vm.suggestedSetInputs[set.id] = SetInput(weight: "135", reps: "", rpe: "")
+        }
+        await complete(vm, log: 0, set: 0, weight: "65", reps: "8")
+        await complete(vm, log: 0, set: 1, weight: "95", reps: "5")
+        await complete(vm, log: 0, set: 2, weight: "150", reps: "9")
+        await complete(vm, log: 0, set: 3, weight: "135", reps: "10")
+        await complete(vm, log: 0, set: 4, weight: "140", reps: "8")
+        XCTAssertEqual(
+            vm.coachMessage,
+            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: true,
+                                        seed: vm.session.id + sets[4].id)
+        )
+    }
+
+    func testAHeavierSetUnderTheFloorIsNotACleanSweep() async {
+        // 155 × 7 on 8-10 is credited on its own, but progression holds for
+        // the missed floor, so the finish line must not say every set hit.
+        let vm = makeVM(twoStraightExercises())
+        let sets = vm.session.exerciseLogs[0].sets
+        for set in sets where set.setType == .working {
+            vm.suggestedSetInputs[set.id] = SetInput(weight: "135", reps: "", rpe: "")
+        }
+        await complete(vm, log: 0, set: 0, weight: "65", reps: "8")
+        await complete(vm, log: 0, set: 1, weight: "95", reps: "5")
+        await complete(vm, log: 0, set: 2, weight: "155", reps: "7")
+        await complete(vm, log: 0, set: 3, weight: "135", reps: "10")
+        await complete(vm, log: 0, set: 4, weight: "135", reps: "9")
+        XCTAssertEqual(
+            vm.coachMessage,
+            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: false,
+                                        seed: vm.session.id + sets[4].id)
         )
     }
 

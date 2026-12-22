@@ -2501,11 +2501,12 @@ final class WorkoutExecutionViewModel: Identifiable {
         let range = prescribedRange(for: log)
 
         if finishedExercise {
-            let allHit = range.map { range in
-                log.sets.filter { $0.setType == .working }.allSatisfy {
-                    (mode.tracksTime ? $0.heldSeconds : $0.reps) >= range.min
+            let allHit = range != nil && log.sets.indices
+                .filter { log.sets[$0].setType == .working }
+                .allSatisfy { index in
+                    setResult(exerciseLogIndex: exerciseLogIndex, setIndex: index)
+                        .map(WorkoutFocus.isOnTarget) ?? false
                 }
-            } ?? false
             return CoachVoice.exerciseFinished(exercise: log.exerciseName, allSetsHit: allHit, seed: seed)
         }
 
@@ -2514,8 +2515,7 @@ final class WorkoutExecutionViewModel: Identifiable {
             let warmUpsLeft = log.sets.contains { $0.setType == .warmUp && !completedSetIds.contains($0.id) }
             return warmUpsLeft ? nil : CoachVoice.warmUpDone(seed: seed)
         case .working:
-            guard let range else { return nil }
-            let value = mode.tracksTime ? set.heldSeconds : set.reps
+            guard let result = setResult(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex) else { return nil }
             let logged = WorkoutFocus.loggedDescription(
                 weightKg: set.weightKg,
                 reps: set.reps,
@@ -2523,14 +2523,52 @@ final class WorkoutExecutionViewModel: Identifiable {
                 tracksTime: mode.tracksTime,
                 unit: unitSystem
             )
-            return CoachVoice.afterSet(
-                WorkoutFocus.setResult(value: value, min: range.min, max: range.max),
-                logged: logged,
-                seed: seed
-            )
+            let planned = plannedWeightKg(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+                .flatMap { $0 > 0 ? $0.asWeight(unit: unitSystem) : nil }
+            return CoachVoice.afterSet(result, logged: logged, planned: planned, seed: seed)
         case .dropSet, .failureSet:
             return nil
         }
+    }
+
+    /// Where a completed working set landed against its range and the
+    /// weight the screen suggested. Nil with no prescription to judge.
+    func setResult(exerciseLogIndex: Int, setIndex: Int) -> CoachVoice.SetResult? {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex),
+              session.exerciseLogs[exerciseLogIndex].sets.indices.contains(setIndex) else { return nil }
+        let log = session.exerciseLogs[exerciseLogIndex]
+        guard let range = prescribedRange(for: log) else { return nil }
+        let set = log.sets[setIndex]
+        let mode = trackingMode(forExerciseId: log.exerciseId)
+        return WorkoutFocus.setResult(
+            value: mode.tracksTime ? set.heldSeconds : set.reps,
+            min: range.min,
+            max: range.max,
+            loggedKg: set.weightKg,
+            plannedKg: plannedWeightKg(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex),
+            tracksTime: mode.tracksTime
+        )
+    }
+
+    /// The weight the screen suggested for this set, in kg: the
+    /// progression suggestion, else its ghost (last session's set). The
+    /// suggestion comes first because a resumed session builds no ghost for
+    /// a set already logged, and the ghost would then fall back to last
+    /// session's weight. 0 for unloaded work with nothing suggested
+    /// (bodyweight, bands); nil when a loaded lift had no suggestion (first
+    /// time), so only reps are judged.
+    func plannedWeightKg(exerciseLogIndex: Int, setIndex: Int) -> Double? {
+        guard session.exerciseLogs.indices.contains(exerciseLogIndex) else { return nil }
+        if let suggested = suggestion(for: session.exerciseLogs[exerciseLogIndex])?.suggestedWeight,
+           suggested > 0 {
+            return suggested
+        }
+        let ghost = ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
+        if let display = Double(ghost.weight), display > 0 {
+            return UnitConversionService.convertToKg(display, from: unitSystem)
+        }
+        let mode = trackingMode(forExerciseId: session.exerciseLogs[exerciseLogIndex].exerciseId)
+        return mode.requiresWeight ? nil : 0
     }
 
     /// Encouraging copy for the suggestion reasons the coach templates
