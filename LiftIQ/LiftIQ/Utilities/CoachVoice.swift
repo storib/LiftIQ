@@ -56,37 +56,79 @@ enum CoachVoice {
         case topOfRange
         case inRange
         case belowRange
+        /// Heavier than suggested and still at or past the floor.
+        case heavierHit
+        /// Heavier than suggested, under the floor, but at least as much
+        /// work as the plan asked for.
+        case heavierSolid
+        /// Heavier than suggested, under the floor, and short of the plan's
+        /// work (e.g. 145 lb × 3 when 135 lb × 8 was planned).
+        case heavierShort
+        /// Lighter than suggested and past the top of the range.
+        case lighterAboveRange
     }
 
-    /// Feedback after a working set. `logged` e.g. "140 lb × 10".
-    static func afterSet(_ result: SetResult, logged: String, seed: String) -> String {
+    /// Feedback after a working set. `logged` e.g. "140 lb × 10";
+    /// `planned` is the suggested weight, e.g. "135 lb", used only after a
+    /// heavier set that came up short to say what gets the lifter back in the range.
+    ///
+    /// Warm first: credit the set, then the fact. A short set at the
+    /// planned weight is said plainly and kindly; going heavier or past the
+    /// range is never treated as a miss. No words that only fit reps, since
+    /// holds share these lines.
+    static func afterSet(_ result: SetResult, logged: String, planned: String? = nil, seed: String) -> String {
         switch result {
         // Per-set lines talk about this set only. What happens next session
         // depends on every top set (and stalls, and the recent-best floor),
         // so only the suggestion itself may promise it.
         case .aboveRange:
             return pick([
-                "**\(logged)**. Above the range. That weight looks too easy.",
-                "**\(logged)**. Past the top of the range. The weight is on the light side.",
-                "**\(logged)**. Over the range. Noted for next time.",
+                "**\(logged)**. Past the top of the range. Strong set.",
+                "**\(logged)**. More than the plan asked for. Nice work.",
+                "**\(logged)**. Over the top of the range. You had plenty left.",
             ], seed: seed)
         case .topOfRange:
             return pick([
-                "**\(logged)**. Top of the range. The bar never stood a chance.",
-                "**\(logged)**. Top of the range. Noted for next time.",
-                "**\(logged)**. Maxed the range. Noted for next time.",
+                "**\(logged)**. Top of the range. Good set.",
+                "**\(logged)**. Right at the top of the range. Nice.",
+                "**\(logged)**. Maxed the range. That's the one.",
             ], seed: seed)
         case .inRange:
             return pick([
-                "**\(logged)**. Right in the window. Bank it.",
-                "**\(logged)**. In range. Keep it moving.",
-                "**\(logged)**. Solid. That counts.",
+                "**\(logged)**. Right where it should be.",
+                "**\(logged)**. Good set. Keep it rolling.",
+                "**\(logged)**. In the range. Nice and steady.",
             ], seed: seed)
         case .belowRange:
             return pick([
-                "**\(logged)**. Heavy day. That happens, and it's fine.",
-                "**\(logged)**. Short of the range. That's information, not a verdict.",
-                "**\(logged)**. Under target. Shake it out and go again.",
+                "**\(logged)**. A bit short today. Take your full rest and go again.",
+                "**\(logged)**. Tough set. It still counts.",
+                "**\(logged)**. Some sets are like that. Get a good breather and go again.",
+            ], seed: seed)
+        case .heavierHit:
+            return pick([
+                "**\(logged)**. Heavier than planned and you still hit the range. Nice work.",
+                "**\(logged)**. You went up on your own and it held. Good call.",
+                "**\(logged)**. More weight and you still got there. Strong set.",
+            ], seed: seed)
+        case .heavierSolid:
+            return pick([
+                "**\(logged)**. You went heavier, so a shorter set is fair. Strong set.",
+                "**\(logged)**. More weight than planned. That's a good set.",
+                "**\(logged)**. Heavier than planned. Good, honest work.",
+            ], seed: seed)
+        case .heavierShort:
+            guard let planned else {
+                return "**\(logged)**. Heavier than planned. Good effort."
+            }
+            return pick([
+                "**\(logged)**. Heavier than planned. **\(planned)** gets you back in the range.",
+                "**\(logged)**. Good effort at that weight. **\(planned)** is your number for the full range.",
+            ], seed: seed)
+        case .lighterAboveRange:
+            return pick([
+                "**\(logged)**. Lighter today, so the extra work makes sense. Good set.",
+                "**\(logged)**. Lighter weight, plenty in the tank. Good work.",
             ], seed: seed)
         }
     }
@@ -94,32 +136,32 @@ enum CoachVoice {
     /// A personal record. `record` e.g. "140 lb × 10" or "45s hold".
     static func personalRecord(exercise: String, record: String, seed: String) -> String {
         pick([
-            "**\(record)** on \(exercise). New personal best. Write that down.",
-            "New best on \(exercise): **\(record)**. Nobody saw that coming except me.",
-            "\(exercise), **\(record)**. That's a record. Quietly impressive.",
+            "New best on \(exercise): **\(record)**. Nice work.",
+            "**\(record)** on \(exercise). That's a new personal best.",
+            "\(exercise), **\(record)**. Personal best. Well earned.",
         ], seed: seed)
     }
 
     static func warmUpDone(seed: String) -> String {
         pick([
-            "Warm-up done. Now the real ones.",
-            "Warm-up's in. Time to work.",
-            "That was the appetizer.",
+            "Warm-ups done. Here come the working sets.",
+            "Warmed up. Let's get to work.",
+            "Warm-up's in. Now the real ones.",
         ], seed: seed)
     }
 
     static func exerciseFinished(exercise: String, allSetsHit: Bool, seed: String) -> String {
         if allSetsHit {
             return pick([
+                "\(exercise) done. Every set hit. Great work.",
+                "That's \(exercise) finished, every set on target. Nice.",
                 "\(exercise) is in the books. Clean sweep.",
-                "\(exercise): done, every set on target.",
-                "\(exercise) finished. Nothing left on the table.",
             ], seed: seed)
         }
         return pick([
-            "\(exercise) is in the books.",
+            "\(exercise) is in the books. Nice work.",
             "\(exercise) done. On to the next one.",
-            "That's \(exercise). Moving on.",
+            "That's \(exercise). Good work.",
         ], seed: seed)
     }
 

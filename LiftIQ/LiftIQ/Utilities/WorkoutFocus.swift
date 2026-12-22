@@ -171,13 +171,64 @@ enum WorkoutFocus {
     // MARK: - Coach feedback
 
     /// Where a set landed against its prescription (reps, or seconds for a
-    /// hold).
-    static func setResult(value: Int, min low: Int, max high: Int) -> CoachVoice.SetResult {
+    /// hold), and against the weight the screen suggested.
+    ///
+    /// Reps alone can't judge a set: 155 lb × 7 when 135 lb × 8-12 was
+    /// planned is harder than the plan, not a miss. With `loggedKg` and
+    /// `plannedKg` (the ghost weight shown; 0 for unloaded work) a heavier
+    /// set is graded on the work done — Epley for reps, load × time for a
+    /// hold — and a lighter set past the range is expected, not "too easy".
+    /// Without a planned weight (first time on a lift) only the range counts.
+    static func setResult(
+        value: Int,
+        min low: Int,
+        max high: Int,
+        loggedKg: Double? = nil,
+        plannedKg: Double? = nil,
+        tracksTime: Bool = false
+    ) -> CoachVoice.SetResult {
         let top = max(low, high)
-        if value > top { return .aboveRange }
-        if value == top { return .topOfRange }
-        if value >= low { return .inRange }
-        return .belowRange
+        let byRange: CoachVoice.SetResult
+        if value > top { byRange = .aboveRange }
+        else if value == top { byRange = .topOfRange }
+        else if value >= low { byRange = .inRange }
+        else { byRange = .belowRange }
+
+        guard let loggedKg, let plannedKg else { return byRange }
+        // Display rounding (lb ↔ kg) must not read as a different weight.
+        let tolerance = 0.25
+        if loggedKg > plannedKg + tolerance {
+            if value >= low { return .heavierHit }
+            // Added load on a bodyweight movement: no way to weigh it
+            // against the body, and fewer reps is the expected trade.
+            guard plannedKg > 0 else { return .heavierSolid }
+            let done: Double
+            let asked: Double
+            if tracksTime {
+                done = loggedKg * Double(value)
+                asked = plannedKg * Double(low)
+            } else {
+                done = Epley.estimated1RM(weight: loggedKg, reps: value)
+                asked = Epley.estimated1RM(weight: plannedKg, reps: low)
+            }
+            // A rep is ~3% of e1RM; one rep of slack keeps an honest
+            // heavier set from reading as short.
+            return done >= asked * 0.97 ? .heavierSolid : .heavierShort
+        }
+        if loggedKg < plannedKg - tolerance, byRange == .aboveRange {
+            return .lighterAboveRange
+        }
+        return byRange
+    }
+
+    /// Results that met the prescription (for "every set hit").
+    static func isOnTarget(_ result: CoachVoice.SetResult) -> Bool {
+        switch result {
+        case .aboveRange, .topOfRange, .inRange, .heavierHit, .heavierSolid, .lighterAboveRange:
+            return true
+        case .belowRange, .heavierShort:
+            return false
+        }
     }
 
     /// "140 lb × 10", "12 reps", "45s", "40 kg × 45s".
