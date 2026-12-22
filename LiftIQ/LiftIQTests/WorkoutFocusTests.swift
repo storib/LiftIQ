@@ -151,7 +151,8 @@ final class WorkoutFocusTests: XCTestCase {
         XCTAssertEqual(result(7, at: 70, planned: 61), .heavierSolid, "155 × 7 beats 135 × 8 by Epley")
         XCTAssertEqual(result(3, at: 66, planned: 61), .heavierShort, "145 × 3 is less work than 135 × 8")
         XCTAssertEqual(result(3, at: 84, planned: 61), .heavierSolid, "185 × 3 is more")
-        XCTAssertTrue(WorkoutFocus.isOnTarget(.heavierSolid))
+        XCTAssertTrue(WorkoutFocus.isOnTarget(.heavierHit))
+        XCTAssertFalse(WorkoutFocus.isOnTarget(.heavierSolid), "under the floor: progression holds")
         XCTAssertFalse(WorkoutFocus.isOnTarget(.heavierShort))
         // Lighter by choice: extra reps are expected, not "too easy".
         XCTAssertEqual(result(15, at: 52, planned: 61), .lighterAboveRange)
@@ -387,7 +388,27 @@ final class WorkoutFocusTests: XCTestCase {
         )
     }
 
-    func testHeavierSetsCountTowardAFullExercise() async {
+    func testHeavierSetsInRangeCountTowardAFullExercise() async {
+        let vm = makeVM(twoStraightExercises())
+        let sets = vm.session.exerciseLogs[0].sets
+        for set in sets where set.setType == .working {
+            vm.suggestedSetInputs[set.id] = SetInput(weight: "135", reps: "", rpe: "")
+        }
+        await complete(vm, log: 0, set: 0, weight: "65", reps: "8")
+        await complete(vm, log: 0, set: 1, weight: "95", reps: "5")
+        await complete(vm, log: 0, set: 2, weight: "150", reps: "9")
+        await complete(vm, log: 0, set: 3, weight: "135", reps: "10")
+        await complete(vm, log: 0, set: 4, weight: "140", reps: "8")
+        XCTAssertEqual(
+            vm.coachMessage,
+            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: true,
+                                        seed: vm.session.id + sets[4].id)
+        )
+    }
+
+    func testAHeavierSetUnderTheFloorIsNotACleanSweep() async {
+        // 155 × 7 on 8-10 is credited on its own, but progression holds for
+        // the missed floor, so the finish line must not say every set hit.
         let vm = makeVM(twoStraightExercises())
         let sets = vm.session.exerciseLogs[0].sets
         for set in sets where set.setType == .working {
@@ -397,10 +418,10 @@ final class WorkoutFocusTests: XCTestCase {
         await complete(vm, log: 0, set: 1, weight: "95", reps: "5")
         await complete(vm, log: 0, set: 2, weight: "155", reps: "7")
         await complete(vm, log: 0, set: 3, weight: "135", reps: "10")
-        await complete(vm, log: 0, set: 4, weight: "140", reps: "9")
+        await complete(vm, log: 0, set: 4, weight: "135", reps: "9")
         XCTAssertEqual(
             vm.coachMessage,
-            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: true,
+            CoachVoice.exerciseFinished(exercise: vm.session.exerciseLogs[0].exerciseName, allSetsHit: false,
                                         seed: vm.session.id + sets[4].id)
         )
     }

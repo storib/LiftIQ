@@ -221,12 +221,15 @@ enum WorkoutFocus {
         return byRange
     }
 
-    /// Results that met the prescription (for "every set hit").
+    /// Results that met the rep floor (for "every set hit"). A heavier set
+    /// under the floor is credited on its own, but it isn't "on target":
+    /// `ProgressionService` holds when a top-weight set misses the floor, so
+    /// a clean-sweep line there would contradict next session's number.
     static func isOnTarget(_ result: CoachVoice.SetResult) -> Bool {
         switch result {
-        case .aboveRange, .topOfRange, .inRange, .heavierHit, .heavierSolid, .lighterAboveRange:
+        case .aboveRange, .topOfRange, .inRange, .heavierHit, .lighterAboveRange:
             return true
-        case .belowRange, .heavierShort:
+        case .belowRange, .heavierSolid, .heavierShort:
             return false
         }
     }

@@ -2550,12 +2550,19 @@ final class WorkoutExecutionViewModel: Identifiable {
         )
     }
 
-    /// The weight the screen suggested for this set (its ghost: the
-    /// progression suggestion, else last session's set), in kg. 0 for
-    /// unloaded work with nothing suggested (bodyweight, bands); nil when a
-    /// loaded lift had no suggestion (first time), so only reps are judged.
+    /// The weight the screen suggested for this set, in kg: the
+    /// progression suggestion, else its ghost (last session's set). The
+    /// suggestion comes first because a resumed session builds no ghost for
+    /// a set already logged, and the ghost would then fall back to last
+    /// session's weight. 0 for unloaded work with nothing suggested
+    /// (bodyweight, bands); nil when a loaded lift had no suggestion (first
+    /// time), so only reps are judged.
     func plannedWeightKg(exerciseLogIndex: Int, setIndex: Int) -> Double? {
         guard session.exerciseLogs.indices.contains(exerciseLogIndex) else { return nil }
+        if let suggested = suggestion(for: session.exerciseLogs[exerciseLogIndex])?.suggestedWeight,
+           suggested > 0 {
+            return suggested
+        }
         let ghost = ghostInput(exerciseLogIndex: exerciseLogIndex, setIndex: setIndex)
         if let display = Double(ghost.weight), display > 0 {
             return UnitConversionService.convertToKg(display, from: unitSystem)
